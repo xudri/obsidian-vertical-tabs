@@ -11,6 +11,7 @@ import { useStoreWithActions } from "../models/StoreWithActions";
 import { metadataService as ms } from "./TabMetadataService";
 import { localStorageService } from "./LocalStorageService";
 import { STORAGE_KEYS } from "src/constants/StorageKeys";
+import { reconcileSpaces } from "./SpaceStore";
 import {
 	TabMetadata,
 	GroupMetadata,
@@ -95,30 +96,36 @@ export const tabCacheStore = useStoreWithActions<TabCacheStore>((set, get) => ({
 	groupMetadata: new Map(),
 	actions: {
 		refresh: (app) => {
-			set((state) => {
-				const { groups, leaves, leafIDs } = getTabs(app);
-				const existing = state.groupIDs.filter((id) => groups.has(id));
-				const new_ = Array.from(groups.keys()).filter(
-					(id) => !existing.includes(id)
-				);
-				const merged = [...existing, ...new_];
-				const saved = loadGroupOrder();
-				const sorted = ([] as Identifier[])
-					.concat(saved)
-					.filter((id) => merged.includes(id))
-					.concat(merged.filter((id) => !saved.includes(id)));
-				saveGroupOrder(sorted);
-				const sortStrategy = state.sortStrategy ?? loadSortStrategy();
-				return {
-					...state,
-					groups,
-					leaves,
-					leafIDs,
-					groupIDs: sorted,
-					sortStrategy,
-				};
-			});
-			void get().actions.loadAllVisibleMetadata();
+			reconcileSpaces(app);
+			const prev = get();
+			const { groups, leaves, leafIDs } = getTabs(app);
+			const existing = prev.groupIDs.filter((id) => groups.has(id));
+			const new_ = Array.from(groups.keys()).filter(
+				(id) => !existing.includes(id)
+			);
+			const merged = [...existing, ...new_];
+			const saved = loadGroupOrder();
+			const sorted = ([] as Identifier[])
+				.concat(saved)
+				.filter((id) => merged.includes(id))
+				.concat(merged.filter((id) => !saved.includes(id)));
+			saveGroupOrder(sorted);
+			const idsChanged =
+				leafIDs.length !== prev.leafIDs.length ||
+				sorted.length !== prev.groupIDs.length ||
+				leafIDs.some((id, idx) => prev.leafIDs[idx] !== id) ||
+				sorted.some((id, idx) => prev.groupIDs[idx] !== id);
+			set((state) => ({
+				...state,
+				groups,
+				leaves,
+				leafIDs,
+				groupIDs: sorted,
+				sortStrategy: state.sortStrategy ?? loadSortStrategy(),
+			}));
+			if (idsChanged) {
+				void get().actions.loadAllVisibleMetadata();
+			}
 		},
 		moveGroupBefore: (source, target) => {
 			if (source === target) return;

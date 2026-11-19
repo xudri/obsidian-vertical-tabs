@@ -1,8 +1,7 @@
 import { Identifier } from "src/models/VTWorkspace";
 import { NavigationTreeItem } from "./NavigationTreeItem";
 import { useApp, useSettings } from "src/models/PluginContext";
-import { moveTabToEnd } from "src/services/MoveTab";
-import { runWithCanSplit } from "src/services/PlatformCanSplit";
+import { createNewTabInPane } from "src/services/SpaceActions";
 import { WorkspaceParent } from "obsidian";
 import { tabCacheStore } from "src/stores/TabCacheStore";
 import { NewTabButtonPlacement } from "src/models/NewTab";
@@ -10,11 +9,12 @@ import { NewTabButtonPlacement } from "src/models/NewTab";
 interface TabSlotProps {
 	group: WorkspaceParent | null;
 	groupID: Identifier;
+	/** The pane has no header, so its "new tab" button is shown here. */
+	forceNewTab?: boolean;
 }
 
-export const TabSlot = ({ group, groupID }: TabSlotProps) => {
+export const TabSlot = ({ group, groupID, forceNewTab }: TabSlotProps) => {
 	const app = useApp();
-	const workspace = app.workspace;
 	const newTabButtonPlacement = useSettings(
 		(state) => state.newTabButtonPlacement
 	);
@@ -24,16 +24,14 @@ export const TabSlot = ({ group, groupID }: TabSlotProps) => {
 		newTabButtonPlacement === NewTabButtonPlacement.TabSlot ||
 		newTabButtonPlacement === NewTabButtonPlacement.Both;
 	const asNewTabButton =
-		(shouldShowNewTabButton || hasOnlyOneGroup()) &&
+		(shouldShowNewTabButton || hasOnlyOneGroup() || !!forceNewTab) &&
 		!!group &&
 		!alwaysOpenInNewTab &&
 		newTabButtonPlacement !== NewTabButtonPlacement.None;
 
 	const onClick = () => {
-		if (asNewTabButton) {
-			const leaf = runWithCanSplit(() => workspace.getLeaf("split"));
-			moveTabToEnd(app, leaf.id, group);
-			workspace.setActiveLeaf(leaf, { focus: true });
+		if (asNewTabButton && group) {
+			createNewTabInPane(app, group);
 		}
 	};
 

@@ -1,0 +1,411 @@
+// Vertical Tabs X: Chrome-style coloured tab groups, sub-groups, and tabs.
+
+// ---------------------------------------------------------------------------
+// Editor area: which panes are shown
+// ---------------------------------------------------------------------------
+// A pane is hidden when it belongs to another group, or when it is a
+// sub-group that is neither the active one nor shown as a split.
+// Not gated by startup: LayoutRestore.ts marks these panes while Obsidian
+// builds the layout, so they never paint.
+body:not(.is-popout-window):not(.is-phone) .workspace-split.mod-root {
+	.workspace-tabs.vt-space-hidden,
+	.workspace-split.vt-space-hidden {
+		display: none !important;
+	}
+}
+
+// Vertical Tabs X: on mobile, Obsidian draws an active toolbar button almost
+// like an inactive one; use the theme's own active colours
+// Vertical Tabs X: on phones the drawer's toolbar (56px plus a fade above it)
+// sits over the bottom of the tab list; leave room to scroll the last group
+// above it
+body.is-phone .workspace-drawer .obsidian-vertical-tabs-container {
+	padding-bottom: 136px;
+}
+
+// Vertical Tabs X: the phone toolbar lines up with the dropdown and the tab
+// list (same side inset) instead of touching the drawer edges
+body.is-phone .workspace-drawer .obsidian-vertical-tabs-toolbar .nav-buttons-container {
+	box-sizing: border-box;
+	padding-left: var(--size-4-3);
+	padding-right: var(--size-4-3);
+	justify-content: space-between;
+	gap: 0;
+}
+
+body.is-mobile .obsidian-vertical-tabs-toolbar .nav-buttons-container .clickable-icon.is-active,
+body.is-mobile .vt-group-picker-actions .clickable-icon.is-active {
+	background-color: var(--background-modifier-active-hover);
+	color: var(--icon-color-active, var(--interactive-accent));
+	--icon-color: var(--icon-color-active, var(--interactive-accent));
+	opacity: 1;
+}
+
+// ---------------------------------------------------------------------------
+// Icons copied from horizontal tab headers
+// ---------------------------------------------------------------------------
+.obsidian-vertical-tabs-container {
+	// The copy keeps the colour and drawing of the original; its box is ours
+	.vt-mirrored-icon {
+		display: contents;
+	}
+}
+
+// ---------------------------------------------------------------------------
+// Chrome-style coloured sub-group pills and left colour bar
+// ---------------------------------------------------------------------------
+.obsidian-vertical-tabs-container {
+	.tree-item.is-group[data-color] {
+		> .tree-item-self {
+			background-color: var(--vt-custom-color);
+			color: var(--vt-group-fg, #ffffff);
+			--icon-color: var(--vt-group-fg, #ffffff);
+			border-radius: var(--radius-s);
+			padding: var(--size-2-1) var(--size-4-2);
+			margin: 2px 0;
+			font-weight: var(--font-semibold);
+
+			.tree-item-icon,
+			.collapse-icon {
+				position: static;
+				margin-inline-start: 0;
+				margin-inline-end: var(--size-2-2);
+				flex-shrink: 0;
+			}
+
+			.tree-item-icon,
+			.collapse-icon,
+			.action-button,
+			svg,
+			input {
+				color: var(--vt-group-fg, #ffffff);
+			}
+
+			.clickable-icon.is-active {
+				// Some themes and snippets wash active buttons with a white inset
+				// shadow, which turned this pill grey
+				box-shadow: none !important;
+				background: var(--vt-group-fg, rgba(255, 255, 255, 0.92));
+				color: var(--vt-custom-color, #1f1f1f);
+				--icon-color: var(--vt-custom-color, #1f1f1f);
+				border-radius: var(--radius-s);
+				opacity: 1;
+
+				svg {
+					color: var(--vt-custom-color, #1f1f1f);
+				}
+
+				&:hover {
+					filter: brightness(0.95);
+				}
+			}
+
+			&:hover {
+				background-color: var(--vt-custom-color);
+				color: var(--vt-group-fg, #ffffff);
+				filter: brightness(1.06);
+			}
+		}
+
+		> .tree-item-children {
+			margin-inline-start: var(--size-4-2);
+			padding-inline-start: var(--size-2-2);
+			border-inline-start: 3px solid var(--vt-custom-color);
+			margin-top: 2px;
+			margin-bottom: var(--size-2-2);
+		}
+	}
+
+	// Vertical Tabs X: where one split pane's tabs end and the next begin,
+	// inside a sub-group made of several panes
+	.vt-split-divider {
+		height: 2px;
+		margin: 3px var(--size-4-2) 3px 0;
+		border-radius: 2px;
+		background-color: var(
+			--vt-custom-color,
+			var(--background-modifier-border-hover)
+		);
+		opacity: 0.85;
+		pointer-events: none;
+	}
+
+	.tree-item.is-group:not([data-color]) > .tree-item-self {
+		.clickable-icon.is-active {
+			box-shadow: none !important;
+			background: var(--text-normal);
+			color: var(--background-primary);
+			--icon-color: var(--background-primary);
+			border-radius: var(--radius-s);
+			opacity: 1;
+
+			svg {
+				color: var(--background-primary);
+			}
+		}
+	}
+}
+
+// ---------------------------------------------------------------------------
+// Group picker at the top of the sidebar
+// ---------------------------------------------------------------------------
+.vt-group-picker {
+	position: sticky;
+	top: 0;
+	z-index: 5;
+	display: flex;
+	align-items: center;
+	gap: var(--size-2-2);
+	padding-bottom: var(--size-4-2);
+	margin-bottom: var(--size-4-2);
+	border-bottom: var(--border-width) solid var(--background-modifier-border);
+	background-color: var(--background-secondary);
+
+	// Vertical Tabs X: in a phone drawer the bar takes the drawer's colour,
+	// not the darker desktop sidebar colour
+	.workspace-drawer & {
+		background-color: var(
+			--mobile-sidebar-background,
+			var(--background-secondary)
+		);
+	}
+
+	.vt-group-picker-dot {
+		width: 10px;
+		height: 10px;
+		border-radius: 50%;
+		flex-shrink: 0;
+		display: inline-block;
+	}
+
+	.vt-group-picker-trigger.dropdown {
+		flex: 1;
+		min-width: 0;
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		direction: ltr;
+		text-align: left;
+		padding-inline-start: 10px;
+		padding-inline-end: 28px;
+		cursor: pointer;
+	}
+
+	.vt-group-picker-label {
+		flex: 1;
+		min-width: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+		direction: ltr;
+		text-align: left;
+		unicode-bidi: isolate;
+		line-height: 1.2;
+	}
+
+	.vt-group-picker-actions.nav-buttons-container {
+		display: inline-flex;
+		align-items: center;
+		justify-content: flex-end;
+		flex-wrap: nowrap;
+		gap: var(--size-2-1);
+		flex-shrink: 0;
+		margin-bottom: 0;
+		// Vertical Tabs X: Obsidian's mobile drawer makes every
+		// .nav-buttons-container absolute and full width, which covered the
+		// group name on phones; keep the buttons beside the dropdown instead.
+		position: static;
+		inset: auto;
+		width: auto;
+		padding: 0;
+		background: none;
+
+		// ...and its fade gradient (a 120px ::after in the drawer colour),
+		// which otherwise lies over the dropdown button
+		&::before,
+		&::after {
+			display: none;
+		}
+	}
+
+	&[data-color] .vt-group-picker-trigger.dropdown {
+		border-color: color-mix(
+			in srgb,
+			var(--vt-custom-color) 60%,
+			var(--background-modifier-border)
+		);
+	}
+}
+
+body.vt-mc-overview-open
+	.obsidian-vertical-tabs-container
+	.tree-item.is-tab
+	> .tree-item-self.is-active {
+	background-color: transparent !important;
+	color: var(--nav-item-color, var(--text-muted)) !important;
+	font-weight: var(--nav-item-weight, inherit) !important;
+	box-shadow: none !important;
+}
+
+.obsidian-vertical-tabs-container .tree-item > .tree-item-self {
+	&.has-vt-grip {
+		align-items: center;
+		padding-inline-start: 4px;
+
+		> .tree-item-icon,
+		> .tree-item-icon.collapse-icon {
+			position: static;
+			margin-inline-start: 0;
+			margin-inline-end: 6px;
+			flex-shrink: 0;
+			width: auto;
+		}
+	}
+
+	.vt-sidebar-grip {
+		display: inline-flex;
+		align-items: center;
+		flex-shrink: 0;
+		opacity: 0.45;
+		cursor: grab;
+		margin-inline-start: 0;
+		margin-inline-end: 4px;
+		transition: opacity 120ms ease;
+
+		.clickable-icon[data-action="drag-handle"] {
+			padding: 2px;
+		}
+	}
+
+	&:hover .vt-sidebar-grip {
+		opacity: 0.9;
+	}
+
+	&:active .vt-sidebar-grip {
+		cursor: grabbing;
+	}
+}
+
+.vt-group-picker-menu {
+	// Touch: the grip owns the gesture, so the browser does not scroll instead
+	.vt-picker-drag-handle {
+		touch-action: none;
+	}
+
+	z-index: var(--layer-menu, 1000);
+	padding: var(--size-2-1);
+
+	.vt-group-picker-item {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		height: 28px;
+		padding: 0 8px;
+		direction: ltr;
+		text-align: left;
+		cursor: pointer;
+		border-radius: var(--radius-s);
+		position: relative;
+
+		&.is-selected {
+			background-color: var(--background-modifier-hover);
+		}
+
+		&.vt-arrange-dragging {
+			opacity: 0.55;
+		}
+
+		&.vt-drop-before {
+			box-shadow: inset 0 2px 0 0 var(--color-accent);
+		}
+
+		&.vt-drop-after {
+			box-shadow: inset 0 -2px 0 0 var(--color-accent);
+		}
+	}
+
+	.vt-picker-drag-handle {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		flex-shrink: 0;
+		color: var(--text-faint);
+		cursor: grab;
+		padding: 2px 0;
+
+		&:hover {
+			color: var(--text-normal);
+		}
+
+		&:active {
+			cursor: grabbing;
+		}
+
+		svg {
+			width: 12px;
+			height: 12px;
+		}
+	}
+
+	.vt-group-picker-dot {
+		width: 10px;
+		height: 10px;
+		border-radius: 50%;
+		flex-shrink: 0;
+		display: inline-block;
+	}
+
+	.vt-group-picker-label {
+		flex: 1;
+		min-width: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+		direction: ltr;
+		text-align: left;
+		unicode-bidi: isolate;
+		line-height: 1.2;
+	}
+}
+
+// ---------------------------------------------------------------------------
+// Colour picker modal
+// ---------------------------------------------------------------------------
+.vt-color-picker-modal {
+	.vt-color-swatches {
+		display: flex;
+		flex-wrap: wrap;
+		gap: var(--size-4-1);
+	}
+
+	.vt-color-swatch {
+		width: 24px;
+		height: 24px;
+		padding: 0;
+		border-radius: 50%;
+		border: var(--border-width) solid var(--background-modifier-border);
+		box-shadow: none;
+		cursor: pointer;
+	}
+}
+
+// ---------------------------------------------------------------------------
+// Mobile: the close (x) button of a tab
+// ---------------------------------------------------------------------------
+// Always shown, even when "tab editing" is on, with a larger tap target.
+body.is-mobile.vt-use-tab-editing
+	.vertical-tabs
+	.obsidian-vertical-tabs-container
+	.tree-item.is-tab
+	.action-button[data-action="close"] {
+	visibility: visible !important;
+}
+
+body.is-mobile
+	.obsidian-vertical-tabs-container
+	.tree-item.is-tab
+	.tree-item-flair-outer
+	.action-button[data-action="close"] {
+	--icon-size: var(--icon-s);
+	padding: var(--size-4-1);
+}

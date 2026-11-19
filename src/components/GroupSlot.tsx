@@ -1,29 +1,39 @@
 import { useApp } from "src/models/PluginContext";
 import { NavigationTreeItem } from "./NavigationTreeItem";
 import { runWithCanSplit } from "src/services/PlatformCanSplit";
-import { useViewState } from "src/models/ViewState";
+import { expectPaneIn, NEW_SPACE, showLeaf } from "src/stores/SpaceStore";
+import { createSubGroup } from "src/services/SpaceActions";
+import { Identifier } from "src/models/VTWorkspace";
 
-export const GroupSlot = () => {
+interface GroupSlotProps {
+	/** When set, the slot adds a sub-group to this group instead of a new group. */
+	space?: Identifier | null;
+}
+
+export const GroupSlot = ({ space }: GroupSlotProps) => {
 	const app = useApp();
 	const workspace = app.workspace;
-	const { lockFocusOnLeaf } = useViewState();
 
 	const createLeafNewGroupAndOpen = () => {
-		const source = workspace.getMostRecentLeaf();
+		if (space) {
+			createSubGroup(app, space);
+			return;
+		}
+		const source = workspace.getMostRecentLeaf(workspace.rootSplit);
 		if (!source) return;
 		const { clientHeight, clientWidth } = source.parent.containerEl;
 		const direction =
 			clientHeight > clientWidth ? "horizontal" : "vertical";
+		expectPaneIn(NEW_SPACE);
 		const leaf = runWithCanSplit(() =>
-			workspace.createLeafBySplit(source, direction),
+			workspace.createLeafBySplit(source, direction)
 		);
-		workspace.setActiveLeaf(leaf, { focus: true });
-		lockFocusOnLeaf(app, leaf);
+		showLeaf(app, leaf);
 	};
 
 	return (
 		<NavigationTreeItem
-			title="New group"
+			title={space ? "New sub-group" : "New group"}
 			icon="plus"
 			id={`slot-new`}
 			isTab={false}

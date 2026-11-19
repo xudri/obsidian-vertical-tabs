@@ -17,7 +17,6 @@ import {
 import {
 	refreshGroupViewTypes,
 	setColumnViewMinWidth,
-	setMissionControlViewZoomFactor,
 } from "./VTGroupView";
 import { EVENTS } from "src/constants/Events";
 import { STORAGE_KEYS } from "src/constants/StorageKeys";
@@ -59,17 +58,13 @@ export const useApp = (): App => {
 };
 
 export type GroupViewOptions = {
-	continuousViewShowMetadata?: boolean;
-	continuousViewShowBacklinks?: boolean;
 	columnViewMinWidth?: number;
-	missionControlViewZoomFactor?: number;
 };
 
 interface SettingsActions {
 	plugin: ObsidianVerticalTabs | null;
 	loadSettings: (plugin: ObsidianVerticalTabs) => Promise<Settings>;
 	setSettings: (mutator: SettingsMutator) => void;
-	toggleZenMode: () => void;
 	updateEphemeralTabs: (app: App) => void;
 	setTabNavigationStrategy: (
 		app: App,
@@ -97,9 +92,6 @@ export const useSettingsBase = create<Settings & SettingsActions>(
 			set(settings);
 			get().loadDeviceSpecificSettings();
 			setColumnViewMinWidth(settings.columnViewMinWidth);
-			setMissionControlViewZoomFactor(
-				settings.missionControlViewZoomFactor
-			);
 			setScrollableTabsMinWidth(settings.scrollableTabsMinWidth);
 			return settings;
 		},
@@ -123,20 +115,6 @@ export const useSettingsBase = create<Settings & SettingsActions>(
 			void plugin.saveSettings();
 			void plugin.updateViewStates();
 			set({ ...plugin.settings });
-		},
-		toggleZenMode() {
-			const { zenMode, showActiveTabs, showActiveTabsInZenMode } = get();
-			if (zenMode) {
-				const showActiveTabs = loadShowActiveTabs();
-				get().setSettings({ zenMode: false, showActiveTabs });
-			} else {
-				saveShowActiveTabs(showActiveTabs);
-				if (showActiveTabsInZenMode) {
-					get().setSettings({ zenMode: true, showActiveTabs: true });
-				} else {
-					get().setSettings({ zenMode: true });
-				}
-			}
 		},
 		updateEphemeralTabs(app: App) {
 			const { ephemeralTabs, autoCloseEphemeralTabs } = get();
@@ -180,7 +158,6 @@ export const useSettingsBase = create<Settings & SettingsActions>(
 				get().setSettings({
 					backgroundMode: true,
 					showActiveTabs: false, // ensure access to all horizontal tabs
-					zenMode: false, // ensure access to all splits
 				});
 				void moveSelfToNewGroupAndHide(app);
 			} else {
@@ -208,13 +185,9 @@ export const useSettingsBase = create<Settings & SettingsActions>(
 		setGroupViewOptions(app: App, options: GroupViewOptions) {
 			get().setSettings(options);
 			refreshGroupViewTypes(app);
-			const { columnViewMinWidth, missionControlViewZoomFactor } =
-				options;
+			const { columnViewMinWidth } = options;
 			if (columnViewMinWidth) {
 				setColumnViewMinWidth(columnViewMinWidth);
-			}
-			if (missionControlViewZoomFactor) {
-				setMissionControlViewZoomFactor(missionControlViewZoomFactor);
 			}
 		},
 		loadDeviceSpecificSettings() {

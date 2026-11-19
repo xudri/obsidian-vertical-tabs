@@ -10,3 +10,4 @@ export const PREDEFINED_COLORS: Map<string, string> = new Map([
 ]);
 
 export const DEFAULT_GROUP_TITLE = "Grouped tabs";
+export const DEFAULT_SUB_GROUP_TITLE = "Sub-group";

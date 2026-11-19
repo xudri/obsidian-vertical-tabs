@@ -1,9 +1,8 @@
+import { App } from "obsidian";
 import { Identifier } from "src/models/VTWorkspace";
-import { Table } from "src/stores/IndexedDBWrapper";
-import { App, Notice } from "obsidian";
-
 import {
-	createDB,
+	DB_STORE_NAMES,
+	getDBName,
 	GroupMetadata,
 	GroupMetadataMap,
 	GroupResult,
@@ -14,237 +13,221 @@ import {
 	TabMetadataMap,
 	TabResult,
 	TabUpdates,
-	VaultDB,
 } from "./TabMetadataDB";
 
-const LRU_CACHE_SIZE = 100;
+// Vertical Tabs X (1.8.0): tab and sub-group titles are kept in the vault's
+// local storage instead of IndexedDB. The old database is read once to
+// migrate, and left in place because the original Vertical Tabs plugin
+// uses the same database name.
+const STORAGE_KEY = "vertical-tabs-x:metadata";
 
-class MetadataCache<T extends Metadata> {
-	private cache = new Map<Identifier, T>();
-	private lruQueue: Identifier[] = [];
+type Records<T extends Metadata> = Record<Identifier, Omit<T, "id">>;
 
-	private updateLRU(id: Identifier) {
-		const index = this.lruQueue.indexOf(id);
-		if (index > -1) this.lruQueue.splice(index, 1);
-		this.lruQueue.push(id);
-		if (this.lruQueue.length > LRU_CACHE_SIZE) {
-			const evicted = this.lruQueue.shift();
-			if (evicted) this.cache.delete(evicted);
-		}
+interface StoredMetadata {
+	version: 1;
+	tabs: Records<TabMetadata>;
+	groups: Records<GroupMetadata>;
+}
+
+type Kind = "tabs" | "groups";
+
+function emptyStore(): StoredMetadata {
+	return { version: 1, tabs: {}, groups: {} };
+}
+
+async function readLegacyDatabase(
+	app: App
+): Promise<Pick<StoredMetadata, Kind> | null> {
+	const name = getDBName(app);
+	if (typeof indexedDB === "undefined") return null;
+	// Do not create the database just to find out that it does not exist
+	if (typeof indexedDB.databases === "function") {
+		const existing = await indexedDB.databases();
+		if (!existing.some((db) => db.name === name)) return null;
 	}
-
-	get(id: Identifier): T | undefined {
-		const value = this.cache.get(id);
-		if (value) this.updateLRU(id);
-		return value;
-	}
-
-	set(id: Identifier, value: T): void {
-		this.cache.set(id, value);
-		this.updateLRU(id);
-	}
-
-	delete(id: Identifier): void {
-		this.cache.delete(id);
-		const index = this.lruQueue.indexOf(id);
-		if (index > -1) this.lruQueue.splice(index, 1);
-	}
-
-	has(id: Identifier): boolean {
-		return this.cache.has(id);
-	}
-
-	keys(): IterableIterator<Identifier> {
-		return this.cache.keys();
-	}
-
-	clear(): void {
-		this.cache.clear();
-		this.lruQueue = [];
+	const db = await new Promise<IDBDatabase | null>((resolve) => {
+		const request = indexedDB.open(name);
+		request.onsuccess = () => resolve(request.result);
+		request.onerror = () => resolve(null);
+		request.onblocked = () => resolve(null);
+	});
+	if (!db) return null;
+	try {
+		const readAll = (store: (typeof DB_STORE_NAMES)[number]) =>
+			new Promise<Metadata[]>((resolve) => {
+				if (!db.objectStoreNames.contains(store)) return resolve([]);
+				const request = db
+					.transaction(store, "readonly")
+					.objectStore(store)
+					.getAll();
+				request.onsuccess = () => resolve(request.result as Metadata[]);
+				request.onerror = () => resolve([]);
+			});
+		const [tabs, groups] = await Promise.all([
+			readAll("tabMetadata"),
+			readAll("groupMetadata"),
+		]);
+		const toRecords = (list: Metadata[]) => {
+			const records: Records<Metadata> = {};
+			for (const { id, ...rest } of list) {
+				if (typeof id === "string" && rest.title) records[id] = rest;
+			}
+			return records;
+		};
+		return { tabs: toRecords(tabs), groups: toRecords(groups) };
+	} finally {
+		db.close();
 	}
 }
 
 class MetadataService {
-	private tabDataCache = new MetadataCache<TabMetadata>();
-	private groupDataCache = new MetadataCache<GroupMetadata>();
-	private db: VaultDB | null = null;
+	private app: App | null = null;
+	private data: StoredMetadata = emptyStore();
+	private ready: Promise<void> = Promise.resolve();
 
 	setApp(app: App) {
-		this.db = createDB(app);
-	}
-
-	private get store(): VaultDB {
-		if (!this.db) {
-			throw new Error(
-				"[VerticalTabs] Database accessed before setApp was called."
-			);
+		this.app = app;
+		const stored: unknown = app.loadLocalStorage(STORAGE_KEY);
+		if (stored && typeof stored === "object" && "version" in stored) {
+			const parsed = stored as StoredMetadata;
+			this.data = {
+				version: 1,
+				tabs: parsed.tabs ?? {},
+				groups: parsed.groups ?? {},
+			};
+			return;
 		}
-		return this.db;
+		this.ready = this.migrate(app);
 	}
 
-	private hasNotifiedError = false;
-
-	private handleError(operation: string, error: unknown, isMutation = false) {
-		console.error(`[VerticalTabs] IndexedDB ${operation} failed:`, error);
-		if (isMutation && !this.hasNotifiedError) {
-			this.hasNotifiedError = true;
-			new Notice(
-				"Vertical Tabs: failed to save tab/group customization to the database. " +
-					"Changes may be lost after restart. See the developer console for details.",
-				0
-			);
-		}
-	}
-
-	private async get<T extends Metadata>(
-		cache: MetadataCache<T>,
-		type: Table<T>,
-		id: Identifier
-	): Promise<T | undefined> {
-		if (cache.has(id)) return cache.get(id);
+	private async migrate(app: App) {
 		try {
-			const metadata = await type.get(id);
-			if (metadata) cache.set(id, metadata);
-			return metadata;
+			const legacy = await readLegacyDatabase(app);
+			if (legacy) {
+				// Anything written while the migration ran wins
+				this.data.tabs = { ...legacy.tabs, ...this.data.tabs };
+				this.data.groups = { ...legacy.groups, ...this.data.groups };
+			}
 		} catch (error) {
-			this.handleError("read", error);
-			return undefined;
+			console.error("[VerticalTabsX] metadata migration failed:", error);
 		}
+		this.persist();
 	}
 
-	private async batchGet<T extends Metadata>(
-		cache: MetadataCache<T>,
-		type: Table<T>,
-		ids: Identifier[]
-	): Promise<Map<Identifier, T>> {
+	private persist() {
+		this.app?.saveLocalStorage(STORAGE_KEY, this.data);
+	}
+
+	private async get<T extends Metadata>(kind: Kind, id: Identifier) {
+		await this.ready;
+		const record = this.data[kind][id];
+		return record ? ({ ...record, id } as T) : undefined;
+	}
+
+	private async batchGet<T extends Metadata>(kind: Kind, ids: Identifier[]) {
+		await this.ready;
 		const result = new Map<Identifier, T>();
-		const toFetch: Identifier[] = [];
 		for (const id of ids) {
-			const cached = cache.get(id);
-			if (cached) {
-				result.set(id, cached);
-			} else {
-				toFetch.push(id);
-			}
-		}
-		if (toFetch.length === 0) return result;
-		try {
-			const fetched = await type.where("id").anyOf(toFetch);
-			for (const metadata of fetched) {
-				result.set(metadata.id, metadata);
-				cache.set(metadata.id, metadata);
-			}
-		} catch (error) {
-			this.handleError("batch read", error);
+			const record = this.data[kind][id];
+			if (record) result.set(id, { ...record, id } as T);
 		}
 		return result;
 	}
 
 	private async set<T extends Metadata>(
-		cache: MetadataCache<T>,
-		type: Table<T>,
+		kind: Kind,
 		id: Identifier,
-		data: PartialMetadata<T>
-	): Promise<T | undefined> {
-		const existing = cache.get(id) ?? (await type.get(id));
-		const fullMetadata = { ...existing, ...data, id } as T;
-		cache.set(id, fullMetadata);
-		try {
-			await type.put(fullMetadata);
-			return fullMetadata;
-		} catch (error) {
-			this.handleError("write", error, true);
-			return undefined;
+		updates: PartialMetadata<T>
+	) {
+		await this.ready;
+		const next = { ...this.data[kind][id], ...updates };
+		this.data[kind] = { ...this.data[kind], [id]: next };
+		this.persist();
+		return { ...next, id } as T;
+	}
+
+	private async delete(kind: Kind, id: Identifier) {
+		await this.ready;
+		if (!(id in this.data[kind])) return;
+		const { [id]: _removed, ...rest } = this.data[kind];
+		this.data[kind] = rest;
+		this.persist();
+	}
+
+	private async cleanup(kind: Kind, activeIDs: Identifier[]) {
+		await this.ready;
+		const active = new Set(activeIDs);
+		const records = this.data[kind];
+		const kept: Records<Metadata> = {};
+		let removed = false;
+		for (const [id, record] of Object.entries(records)) {
+			if (active.has(id)) kept[id] = record;
+			else removed = true;
 		}
+		if (!removed) return;
+		this.data[kind] = kept;
+		this.persist();
 	}
 
-	private async delete<T extends Metadata>(
-		cache: MetadataCache<T>,
-		type: Table<T>,
-		id: Identifier
-	): Promise<void> {
-		cache.delete(id);
-		try {
-			await type.delete(id);
-		} catch (error) {
-			this.handleError("delete", error, true);
-		}
+	getTabMetadata(id: Identifier): TabResult {
+		return this.get<TabMetadata>("tabs", id);
 	}
 
-	private async cleanup<T extends Metadata>(
-		cache: MetadataCache<T>,
-		type: Table<T>,
-		activeIDs: Identifier[]
-	): Promise<void> {
-		for (const id of cache.keys()) {
-			if (!activeIDs.includes(id)) {
-				cache.delete(id);
-			}
-		}
-		try {
-			const allMetadata = await type.toArray();
-			const staleIDs = allMetadata
-				.filter((metadata) => !activeIDs.includes(metadata.id))
-				.map((metadata) => metadata.id);
-			if (staleIDs.length > 0) await type.bulkDelete(staleIDs);
-		} catch (error) {
-			this.handleError("cleanup", error);
-		}
+	batchGetTabMetadata(ids: Identifier[]): Promise<TabMetadataMap> {
+		return this.batchGet<TabMetadata>("tabs", ids);
 	}
 
-	async getTabMetadata(id: Identifier): TabResult {
-		return this.get(this.tabDataCache, this.store.tabMetadata, id);
+	setTabMetadata(id: Identifier, data: TabUpdates): TabResult {
+		return this.set<TabMetadata>("tabs", id, data);
 	}
 
-	async batchGetTabMetadata(ids: Identifier[]): Promise<TabMetadataMap> {
-		return this.batchGet(this.tabDataCache, this.store.tabMetadata, ids);
+	deleteTabMetadata(id: Identifier): Promise<void> {
+		return this.delete("tabs", id);
 	}
 
-	async setTabMetadata(id: Identifier, data: TabUpdates): TabResult {
-		return this.set(this.tabDataCache, this.store.tabMetadata, id, data);
+	cleanupStaleTabMetadata(activeIDs: Identifier[]): Promise<void> {
+		return this.cleanup("tabs", activeIDs);
 	}
 
-	async deleteTabMetadata(id: Identifier): Promise<void> {
-		return this.delete(this.tabDataCache, this.store.tabMetadata, id);
+	getGroupMetadata(id: Identifier): GroupResult {
+		return this.get<GroupMetadata>("groups", id);
 	}
 
-	async cleanupStaleTabMetadata(activeIDs: Identifier[]): Promise<void> {
-		await this.cleanup(this.tabDataCache, this.store.tabMetadata, activeIDs);
+	batchGetGroupMetadata(ids: Identifier[]): Promise<GroupMetadataMap> {
+		return this.batchGet<GroupMetadata>("groups", ids);
 	}
 
-	async getGroupMetadata(id: Identifier): GroupResult {
-		return this.get(this.groupDataCache, this.store.groupMetadata, id);
+	setGroupMetadata(id: Identifier, data: GroupUpdates): GroupResult {
+		return this.set<GroupMetadata>("groups", id, data);
 	}
 
-	async batchGetGroupMetadata(ids: Identifier[]): Promise<GroupMetadataMap> {
-		return this.batchGet(this.groupDataCache, this.store.groupMetadata, ids);
+	deleteGroupMetadata(id: Identifier): Promise<void> {
+		return this.delete("groups", id);
 	}
 
-	async setGroupMetadata(id: Identifier, data: GroupUpdates): GroupResult {
-		return this.set(this.groupDataCache, this.store.groupMetadata, id, data);
+	cleanupStaleGroupMetadata(activeIDs: Identifier[]): Promise<void> {
+		return this.cleanup("groups", activeIDs);
 	}
 
-	async deleteGroupMetadata(id: Identifier): Promise<void> {
-		return this.delete(this.groupDataCache, this.store.groupMetadata, id);
+	/** Vertical Tabs X: all titles, for syncing between devices. */
+	exportAll(): Pick<StoredMetadata, Kind> {
+		return { tabs: this.data.tabs, groups: this.data.groups };
 	}
 
-	async cleanupStaleGroupMetadata(activeIDs: Identifier[]): Promise<void> {
-		await this.cleanup(
-			this.groupDataCache,
-			this.store.groupMetadata,
-			activeIDs
-		);
+	async importAll(data: Partial<Pick<StoredMetadata, Kind>>): Promise<void> {
+		await this.ready;
+		this.data = {
+			version: 1,
+			tabs: data.tabs ?? {},
+			groups: data.groups ?? {},
+		};
+		this.persist();
 	}
 
 	async clearAllMetadata(): Promise<void> {
-		this.tabDataCache.clear();
-		this.groupDataCache.clear();
-		try {
-			await this.store.tabMetadata.clear();
-			await this.store.groupMetadata.clear();
-		} catch (error) {
-			this.handleError("clear", error);
-		}
+		await this.ready;
+		this.data = emptyStore();
+		this.persist();
 	}
 }
 

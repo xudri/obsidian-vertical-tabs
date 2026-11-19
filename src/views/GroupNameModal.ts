@@ -4,16 +4,24 @@ import { DEFAULT_GROUP_TITLE } from "src/constants/Predefined";
 export class GroupNameModal extends Modal {
 	private groupName = "";
 	private onSubmit: (name: string) => void;
+	private heading: string;
 
-	constructor(app: App, onSubmit: (name: string) => void) {
+	constructor(
+		app: App,
+		onSubmit: (name: string) => void,
+		heading = "Create new tab group",
+		initialName = ""
+	) {
 		super(app);
 		this.onSubmit = onSubmit;
+		this.heading = heading;
+		this.groupName = initialName;
 	}
 
 	onOpen() {
 		const { titleEl, contentEl, containerEl } = this;
 		containerEl.addClass("vt-group-name-modal");
-		titleEl.setText("Create new tab group");
+		titleEl.setText(this.heading);
 
 		new TextComponent(contentEl)
 			.setPlaceholder(DEFAULT_GROUP_TITLE)

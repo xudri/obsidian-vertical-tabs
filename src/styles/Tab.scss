@@ -2,11 +2,6 @@
 	.tree-item.is-tab {
 		margin-left: 0.5em;
 
-		&.is-highlighted .tree-item-self {
-			background-color: var(--background-modifier-active-hover);
-			font-weight: bold;
-		}
-
 		&.is-selected .tree-item-self {
 			color: var(--nav-item-color-selected);
 			background-color: var(--nav-item-background-selected);
@@ -31,11 +26,15 @@
 		}
 
 		.action-button {
-			visibility: hidden;
+			visibility: visible;
+			opacity: 0.72;
+			transition: opacity 120ms ease;
 		}
 
-		&:hover .action-button {
+		&:hover .action-button,
+		&.is-active .action-button {
 			visibility: visible;
+			opacity: 1;
 		}
 
 		&.is-pinned {

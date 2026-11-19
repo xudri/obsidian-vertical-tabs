@@ -8,7 +8,8 @@ import {
 	WorkspaceParent,
 } from "obsidian";
 import ObsidianVerticalTabs from "src/main";
-import { toggleMissionControlView } from "./MissionControlToggle";
+import { t } from "src/i18n";
+import { toggleMissionControlOverview } from "src/events/QuickTabSwitcher";
 import { iterateRootOrFloatingLeaves } from "./GetTabs";
 
 interface ActionButtonProps {
@@ -85,8 +86,8 @@ export function addExtraHeaderButtons(
 		container.appendChild(
 			createActionButton({
 				icon: "layout-grid",
-				title: "Mission control",
-				onClick: () => toggleMissionControlView(group),
+				title: t("missionControlView"),
+				onClick: () => toggleMissionControlOverview(app),
 			}),
 		);
 	}

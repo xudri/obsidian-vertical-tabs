@@ -10,7 +10,8 @@ import { clearSelfVisibilityLabels, refreshSelfVisibilityLabels } from "src/serv
 function registerHorizontalTabVisibilityEvents(plugin: ObsidianVerticalTabs) {
 	const workspace = plugin.app.workspace;
 	const refresh = () => refreshSelfVisibilityLabels(plugin.app, plugin.settings.autoHideHorizontalTabs);
-	const observer = new MutationObserver(refresh);
+	const debouncedRefresh = debounce(refresh, 50);
+	const observer = new MutationObserver(debouncedRefresh);
 	const layoutChanged = () => {
 		observer.disconnect();
 		for (const sidebar of [workspace.leftSplit, workspace.rightSplit]) {
@@ -19,8 +20,8 @@ function registerHorizontalTabVisibilityEvents(plugin: ObsidianVerticalTabs) {
 		refresh();
 	};
 	plugin.registerEvent(workspace.on("layout-change", layoutChanged));
-	plugin.registerEvent(workspace.on("active-leaf-change", refresh));
-	plugin.registerEvent(workspace.on("resize", refresh));
+	plugin.registerEvent(workspace.on("active-leaf-change", debouncedRefresh));
+	plugin.registerEvent(workspace.on("resize", debouncedRefresh));
 	workspace.onLayoutReady(layoutChanged);
 	plugin.register(() => {
 		observer.disconnect();
@@ -38,9 +39,11 @@ function registerOrientationEvents(plugin: ObsidianVerticalTabs) {
 function registerUILabelingEvents(plugin: ObsidianVerticalTabs) {
 	const workspace = plugin.app.workspace;
 	const { refreshToggleButtons } = useViewState.getState();
-	const updateToggles = () =>
-		window.setTimeout(() => refreshToggleButtons(plugin.app), REFRESH_TIMEOUT);
-	plugin.registerEvent(workspace.on("resize", debounce(updateToggles)));
+	const updateToggles = debounce(
+		() => refreshToggleButtons(plugin.app),
+		REFRESH_TIMEOUT
+	);
+	plugin.registerEvent(workspace.on("resize", updateToggles));
 	plugin.registerEvent(workspace.on(EVENTS.UPDATE_TOGGLE, updateToggles));
 }
 

@@ -28,22 +28,13 @@ import { tabCacheStore } from "../stores/TabCacheStore";
 import { pinDrawer, unpinDrawer } from "src/services/MobileDrawer";
 import { CommandCheckCallback, getCommandByName } from "src/services/Commands";
 import { LinkedFolder } from "src/services/OpenFolder";
-import {
-	GroupViewType,
-	identifyGroupViewType,
-	setGroupViewType,
-} from "./VTGroupView";
+import { GroupViewType, setGroupViewType } from "./VTGroupView";
 import { managedLeafStore } from "src/stores/ManagedLeafStore";
 import { EVENTS } from "src/constants/Events";
 import { REFRESH_TIMEOUT_LONG } from "src/constants/Timeouts";
-import { getTabs } from "src/services/GetTabs";
-import { useSettings } from "./PluginContext";
-import { isHoverEditorEnabled } from "src/services/HoverEditorTabs";
-import { NativeDragTabs } from "src/services/NativeDragTabs";
 import { localStorageService } from "src/stores/LocalStorageService";
+import { getPanesOfSpace, spaceStore } from "src/stores/SpaceStore";
 
-export type GroupUnhideTimes = DefaultRecord<Identifier, number>;
-export const createNewGroupUnhideTimes = () => new DefaultRecord(() => 0);
 
 export type LinkedGroups = DefaultRecord<Identifier, LinkedFolder | null>;
 export const createNewLinkedGroups = () =>
@@ -65,10 +56,8 @@ export const createNewViewCueFirstTabs = () =>
 export const ALT_KEY_EFFECT_DURATION = 2000;
 
 interface ViewState {
-	hiddenGroups: Array<Identifier>;
 	collapsedGroups: Array<Identifier>;
 	nonEphemeralTabs: Array<Identifier>;
-	groupUnhideTimes: GroupUnhideTimes;
 	latestActiveLeaf: WorkspaceLeaf | null;
 	latestActiveTab: HTMLElement | null;
 	activeFileTick: number;
@@ -79,9 +68,7 @@ interface ViewState {
 	viewCueOffset: number;
 	viewCueNativeCallbacks: ViewCueNativeCallbackMap;
 	viewCueFirstTabs: ViewCueFirstTabs;
-	nativeDragTabs: NativeDragTabs | null;
 	toggleCollapsedGroup: (id: Identifier, isCollapsed: boolean) => void;
-	toggleHiddenGroup: (id: Identifier, isHidden: boolean, app?: App) => void;
 	rememberNonephemeralTab: (app: App, id: Identifier) => void;
 	forgetNonephemeralTabs: () => void;
 	setLatestActiveLeaf: (
@@ -89,10 +76,7 @@ interface ViewState {
 		leaf?: WorkspaceLeaf | null
 	) => void;
 	bumpActiveFileTick: () => void;
-	lockFocus: (plugin: ObsidianVerticalTabs) => void;
-	lockFocusOnLeaf: (app: App, leaf: WorkspaceLeaf) => void;
 	linkedGroups: LinkedGroups;
-	resetFocusFlags: () => void;
 	hookLatestActiveTab: (tab: HTMLElement | null) => void;
 	scorllToActiveTab: () => void;
 	leftButtonClone: HTMLElement | null;
@@ -148,26 +132,11 @@ interface ViewState {
 	getLinkedFolder: (groupID: Identifier) => LinkedFolder | null;
 	isLinkedGroup: (groupID: Identifier) => boolean;
 	setGroupViewTypeForCurrentGroup: (viewType: GroupViewType) => void;
-	exitMissionControlForCurrentGroup: () => void;
-	setNativeDragTabs: (instance: NativeDragTabs) => void;
-	getNativeDragTabs: () => NativeDragTabs | null;
-	makeLeavesDraggableForGroup: (group: WorkspaceParent) => void;
-	makeAllMissionControlGroupsDraggable: () => void;
-	disableDraggingForGroup: (group: WorkspaceParent) => void;
-	limitVisibleGroupsOnPhone: (app: App) => void;
-	getMostRecentActivityTime: (group: WorkspaceParent) => number;
 	scrollableState: Identifier | null;
 	markScrollableState: (target: Identifier | null) => void;
 }
 
-const saveHiddenGroups = (hiddenGroups: Array<Identifier>) => {
-	localStorageService.save("hidden-groups", hiddenGroups);
-};
 
-// prettier-ignore
-const loadHiddenGroups = (): Array<Identifier> => {
-	return localStorageService.load<Array<Identifier>>("hidden-groups") ?? [];
-};
 
 const saveCollapsedGroups = (collapsedGroups: Array<Identifier>) => {
 	localStorageService.save("collapsed-groups", collapsedGroups);
@@ -191,16 +160,8 @@ const clearNonEphemeralTabs = () => {
 	localStorageService.remove("nonephemeral-tabs");
 };
 
-const saveGroupUnhideTimes = (times: GroupUnhideTimes) => {
-	localStorageService.save("group-unhide-times", Array.from(times.entries()));
-};
 
 // prettier-ignore
-const loadGroupUnhideTimes = (): GroupUnhideTimes => {
-	const entries = localStorageService.load<[Identifier, number][]>("group-unhide-times");
-	if (!entries) return createNewGroupUnhideTimes() as GroupUnhideTimes;
-	return new DefaultRecord(() => 0, entries);
-};
 
 const getCornerContainers = (tabContainers: Array<Element>) => {
 	const visibleTabContainers = tabContainers.filter(
@@ -236,10 +197,8 @@ const getCornerContainers = (tabContainers: Array<Element>) => {
 const callbackGuard = new Set<number>();
 
 export const useViewState = create<ViewState>()((set, get) => ({
-	hiddenGroups: [],
 	collapsedGroups: [],
 	nonEphemeralTabs: [],
-	groupUnhideTimes: createNewGroupUnhideTimes() as GroupUnhideTimes,
 	latestActiveLeaf: null,
 	latestActiveTab: null,
 	activeFileTick: 0,
@@ -251,7 +210,6 @@ export const useViewState = create<ViewState>()((set, get) => ({
 	viewCueNativeCallbacks: new Map(),
 	viewCueFirstTabs: createNewViewCueFirstTabs(),
 	linkedGroups: createNewLinkedGroups(),
-	nativeDragTabs: null,
 	leftButtonClone: null,
 	rightButtonClone: null,
 	topLeftContainer: null,
@@ -259,27 +217,6 @@ export const useViewState = create<ViewState>()((set, get) => ({
 	topRightMainContainer: null,
 	allTopContainers: [],
 	scrollableState: null,
-	toggleHiddenGroup: (id: Identifier, isHidden: boolean, app?: App) => {
-		if (isHidden) {
-			set((state) => ({ hiddenGroups: [...state.hiddenGroups, id] }));
-		} else {
-			set((state) => {
-				// Record the unhide time when showing a group
-				state.groupUnhideTimes.set(id, Date.now());
-				return {
-					hiddenGroups: state.hiddenGroups.filter(
-						(gid) => gid !== id
-					),
-					groupUnhideTimes: state.groupUnhideTimes,
-				};
-			});
-			saveGroupUnhideTimes(get().groupUnhideTimes);
-			// When showing a group, enforce the 2-group limit on phone
-			if (app)
-				window.setTimeout(() => get().limitVisibleGroupsOnPhone(app));
-		}
-		saveHiddenGroups(get().hiddenGroups);
-	},
 	toggleCollapsedGroup: (id: Identifier, isCollapsed: boolean) => {
 		if (isCollapsed) {
 			set((state) => ({
@@ -317,30 +254,56 @@ export const useViewState = create<ViewState>()((set, get) => ({
 		const oldActiveLeaf = get().latestActiveLeaf;
 		const workspace = plugin.app.workspace;
 		const activeView = workspace.getActiveViewOfType(View);
-		if (!activeView) {
-			// Focus has already been moved, try our best to lock it back
-			get().lockFocus(plugin);
-			return;
-		}
-		const activeLeaf = activeView.leaf;
+		const activeLeaf = activeView?.leaf ?? workspace.activeLeaf;
 		// We exclude managed leaves
 		const isRootLeaf =
+			!!activeLeaf &&
 			activeLeaf.getRoot() === workspace.rootSplit &&
 			!isManagedLeaf(plugin.app, activeLeaf);
 		if (isRootLeaf) {
 			set({ latestActiveLeaf: activeLeaf });
 		} else {
-			// Focus has been moved to sidebars, so we need to move it back
-			get().lockFocus(plugin);
+			const oldDeadOrHidden =
+				!oldActiveLeaf ||
+				!oldActiveLeaf.parent ||
+				oldActiveLeaf.getRoot() !== workspace.rootSplit ||
+				oldActiveLeaf.parent.containerEl?.classList.contains(
+					"vt-space-hidden"
+				);
+			if (oldDeadOrHidden) {
+				const { activeSpace, activePane } = spaceStore.getState();
+				let fallbackLeaf: WorkspaceLeaf | null = null;
+				if (activeSpace) {
+					const panes = getPanesOfSpace(plugin.app, activeSpace);
+					const pane =
+						panes.find((p) => p.id === activePane[activeSpace]) ??
+						panes[0];
+					if (pane && pane.children.length > 0) {
+						fallbackLeaf =
+							pane.children[pane.currentTab] ??
+							pane.children[0] ??
+							null;
+					}
+				}
+				if (!fallbackLeaf) {
+					const recent = workspace.getMostRecentLeaf(
+						workspace.rootSplit
+					);
+					if (
+						recent &&
+						recent.parent &&
+						!isManagedLeaf(plugin.app, recent)
+					) {
+						fallbackLeaf = recent;
+					}
+				}
+				if (fallbackLeaf) {
+					set({ latestActiveLeaf: fallbackLeaf });
+				}
+			}
 		}
 		const newActiveLeaf = get().latestActiveLeaf;
-		const groupChanged = get().checkIfGroupChanged(
-			workspace,
-			oldActiveLeaf,
-			newActiveLeaf
-		);
-		// Focus has been moved to another group, we lock on the new group
-		if (groupChanged) get().lockFocus(plugin);
+		get().checkIfGroupChanged(workspace, oldActiveLeaf, newActiveLeaf);
 	},
 	checkIfGroupChanged(
 		workspace: Workspace,
@@ -358,67 +321,6 @@ export const useViewState = create<ViewState>()((set, get) => ({
 		}
 		if (changed) workspace.trigger(EVENTS.UPDATE_TOGGLE);
 		return changed;
-	},
-	lockFocus(plugin: ObsidianVerticalTabs) {
-		// We only need to force focus on the most recent leaf when Zen mode is enabled
-		if (!plugin.settings.zenMode) return;
-		const { isManagedLeaf } = managedLeafStore.getActions();
-		const workspace = plugin.app.workspace;
-		const activeLeaf = get().latestActiveLeaf;
-		if (isHoverEditorEnabled(plugin.app)) {
-			if (activeLeaf && !activeLeaf.parent?.parentSplit) return;
-		}
-		const isRootLeaf =
-			activeLeaf?.getRoot() === workspace.rootSplit &&
-			!isManagedLeaf(plugin.app, activeLeaf);
-		// We should check this again, since the user may have moved or closed the tab
-		if (activeLeaf && isRootLeaf) {
-			get().lockFocusOnLeaf(plugin.app, activeLeaf);
-			return;
-		}
-		// No active leaf in the RootSplit has been recorded,
-		// try to get the first active one in the first group
-		const groups: WorkspaceParent[] = [];
-		workspace.iterateRootLeaves((leaf) => {
-			const group = leaf.parent;
-			const isProcessed = groups.includes(group);
-			const hasOnlyManagedLeaves = group.children.every((leaf) =>
-				isManagedLeaf(plugin.app, leaf)
-			);
-			if (!isProcessed && !hasOnlyManagedLeaves) {
-				groups.push(group);
-			}
-		});
-		for (const group of groups) {
-			const activeLeaf = group.children[group.currentTab];
-			// If the active leaf is not managed, we lock focus on it
-			if (activeLeaf && !isManagedLeaf(plugin.app, activeLeaf)) {
-				get().lockFocusOnLeaf(plugin.app, activeLeaf);
-				return;
-			}
-			// Otherwise, we try to find the last non-managed leaf in the group
-			const leaves = group.children.filter(
-				(leaf) => !isManagedLeaf(plugin.app, leaf)
-			);
-			const lastLeaf = leaves.pop();
-			if (lastLeaf) {
-				get().lockFocusOnLeaf(plugin.app, lastLeaf);
-				return;
-			}
-			// We continue to the next group
-		}
-		// No root group has been found, this shall never happen?
-	},
-	lockFocusOnLeaf(app: App, leaf: WorkspaceLeaf) {
-		get().resetFocusFlags();
-		const parent = leaf.parent;
-		// Focus on the parent group with CSS class
-		parent.containerEl.toggleClass("vt-mod-active", true);
-	},
-	resetFocusFlags() {
-		activeDocument.querySelectorAll(".vt-mod-active").forEach((el) => {
-			el.classList.remove("vt-mod-active");
-		});
 	},
 	hookLatestActiveTab(tab: HTMLElement | null) {
 		if (tab && get().latestActiveLeaf) {
@@ -551,8 +453,16 @@ export const useViewState = create<ViewState>()((set, get) => ({
 		)
 			return false;
 		const { latestActiveLeaf } = get();
-		// If we do not know the latest active leaf, use the default handler
-		if (!latestActiveLeaf) return fallback();
+		// If we do not know the latest active leaf, or it is detached/hidden, use the default handler
+		if (
+			!latestActiveLeaf ||
+			!latestActiveLeaf.parent ||
+			latestActiveLeaf.parent.containerEl?.classList.contains(
+				"vt-space-hidden"
+			)
+		) {
+			return fallback();
+		}
 		const latestParent = latestActiveLeaf.parent;
 		const targetParent = target.parent;
 		// If one of the parent is not found, use the default handler
@@ -643,10 +553,6 @@ export const useViewState = create<ViewState>()((set, get) => ({
 			if (checking) return true;
 			set({ latestActiveLeaf: target });
 			app.workspace.setActiveLeaf(target, { focus: true });
-			const viewType = identifyGroupViewType(target.parent);
-			if (viewType === GroupViewType.MissionControlView) {
-				setGroupViewType(target.parent, GroupViewType.Default);
-			}
 		} else {
 			// Prevent infinite recursion by using a guard
 			if (callbackGuard.has(userIndex)) return false;
@@ -769,116 +675,6 @@ export const useViewState = create<ViewState>()((set, get) => ({
 		if (!latestActiveLeaf) return;
 		setGroupViewType(latestActiveLeaf.parent, viewType);
 	},
-	exitMissionControlForCurrentGroup() {
-		const { latestActiveLeaf } = get();
-		if (!latestActiveLeaf) return;
-		const group = latestActiveLeaf.parent;
-		const viewType = identifyGroupViewType(group);
-		if (viewType === GroupViewType.MissionControlView) {
-			setGroupViewType(group, GroupViewType.Default);
-		}
-	},
-	setNativeDragTabs(instance: NativeDragTabs) {
-		set({ nativeDragTabs: instance });
-	},
-	getNativeDragTabs() {
-		return get().nativeDragTabs;
-	},
-	makeLeavesDraggableForGroup(group: WorkspaceParent) {
-		const { nativeDragTabs } = get();
-		if (!nativeDragTabs) return;
-		group.children.forEach((leaf) => nativeDragTabs.refreshLeaf(leaf));
-	},
-	makeAllMissionControlGroupsDraggable() {
-		const { nativeDragTabs, makeLeavesDraggableForGroup } = get();
-		if (!nativeDragTabs) return;
-		const { groups } = tabCacheStore.getState();
-		for (const entry of groups.values()) {
-			const group = entry.group;
-			if (
-				!group?.containerEl?.classList.contains(
-					GroupViewType.MissionControlView
-				)
-			)
-				continue;
-			makeLeavesDraggableForGroup(group);
-		}
-	},
-	disableDraggingForGroup(group: WorkspaceParent) {
-		const { nativeDragTabs } = get();
-		if (nativeDragTabs) {
-			group.children.forEach((leaf: WorkspaceLeaf) => {
-				// Disable dragging for leaves in this group
-				if (leaf.containerEl) {
-					leaf.containerEl.draggable = false;
-					leaf.containerEl.setCssStyles({ cursor: "" });
-				}
-			});
-		}
-	},
-	getMostRecentActivityTime(group: WorkspaceParent): number {
-		// First, try to get the most recent activeTime from children
-		const activeTimes = group.children
-			.map((leaf) => leaf.activeTime ?? 0)
-			.filter((time) => time > 0);
-		if (activeTimes.length > 0) return Math.max(...activeTimes);
-
-		// If no active times available, use the recorded unhide time
-		const { groupUnhideTimes } = get();
-		const unhideTime = groupUnhideTimes.get(group.id);
-		if (unhideTime > 0) return unhideTime;
-
-		// If both are unavailable, return 0 (will be sorted by tabCache index)
-		return 0;
-	},
-	limitVisibleGroupsOnPhone(app: App) {
-		const { allowWorkspaceSplitOnPhone } = useSettings.getState();
-		if (!Platform.isPhone || !allowWorkspaceSplitOnPhone) {
-			return;
-		}
-		const { hiddenGroups } = get();
-		const { groups, groupIDs } = getTabs(app);
-		const visibleRootGroups: Array<{
-			id: Identifier;
-			lastActivity: number;
-			tabCacheIndex: number;
-		}> = [];
-		for (let index = 0; index < groupIDs.length; index++) {
-			const groupID = groupIDs[index];
-			if (!groupID) continue;
-			const entry = groups.get(groupID);
-			if (!entry) continue;
-			if (entry.groupType !== GroupType.RootSplit) continue;
-			if (hiddenGroups.includes(groupID)) continue;
-			if (!entry.group) continue;
-			const lastActivity = get().getMostRecentActivityTime(entry.group);
-			visibleRootGroups.push({
-				id: groupID,
-				lastActivity,
-				tabCacheIndex: index,
-			});
-		}
-
-		if (visibleRootGroups.length > 2) {
-			// Sort by activity time first, then by tabCache index if activity times are equal or unavailable
-			visibleRootGroups.sort((a, b) => {
-				// Both have activity times - sort by activity time (most recent first)
-				if (a.lastActivity > 0 && b.lastActivity > 0) {
-					return b.lastActivity - a.lastActivity;
-				}
-				// Only one has activity time - prioritize the one with activity
-				if (a.lastActivity > 0 && b.lastActivity === 0) return -1;
-				if (a.lastActivity === 0 && b.lastActivity > 0) return 1;
-				// Neither has activity time - sort by tabCache index (earlier index first)
-				return a.tabCacheIndex - b.tabCacheIndex;
-			});
-
-			const groupsToHide = visibleRootGroups.slice(2);
-			groupsToHide.forEach((group) => {
-				get().toggleHiddenGroup(group.id, true);
-			});
-		}
-	},
 	markScrollableState(target: Identifier | null = null) {
 		set({ scrollableState: target });
 	},
@@ -886,9 +682,7 @@ export const useViewState = create<ViewState>()((set, get) => ({
 
 export const hydrateViewState = () => {
 	useViewState.setState({
-		hiddenGroups: loadHiddenGroups(),
 		collapsedGroups: loadCollapsedGroups(),
 		nonEphemeralTabs: loadNonEphemeralTabs(),
-		groupUnhideTimes: loadGroupUnhideTimes(),
 	});
 };

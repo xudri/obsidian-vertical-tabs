@@ -3,8 +3,7 @@ import ObsidianVerticalTabs from "../main";
 import { DEFAULT_SETTINGS } from "../models/PluginSettings";
 import { STORAGE_KEYS } from "../constants/StorageKeys";
 import { localStorageService } from "../stores/LocalStorageService";
-import { resetDatabase } from "../stores/IndexedDBWrapper";
-import { getDBName, DB_STORE_NAMES } from "../stores/TabMetadataDB";
+import { metadataService } from "../stores/TabMetadataService";
 
 type ResetScope = "settings" | "db" | "all";
 
@@ -136,8 +135,7 @@ export class ResetModal extends Modal {
 		this.close();
 		try {
 			if (selected === "db" || selected === "all") {
-				// We cannot disable the plugin here due to Obsidian's policy
-				await resetDatabase(getDBName(plugin.app), [...DB_STORE_NAMES]);
+				await metadataService.clearAllMetadata();
 			}
 			if (selected === "settings" || selected === "all") {
 				plugin.settings = { ...DEFAULT_SETTINGS };

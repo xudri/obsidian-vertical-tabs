@@ -1,39 +1,22 @@
-import { Database, Table } from "src/stores/IndexedDBWrapper";
 import { Identifier } from "src/models/VTWorkspace";
 import { App } from "obsidian";
 
 export interface TabMetadata {
 	id: Identifier;
-	color?: string;
-	icon?: string;
 	title?: string;
 }
 
 export interface GroupMetadata {
 	id: Identifier;
-	color?: string;
-	icon?: string;
 	title?: string;
 }
 
+// Vertical Tabs X: only used to migrate titles out of the legacy IndexedDB
+// database (shared by name with the original Vertical Tabs plugin).
 export const DB_STORE_NAMES = ["tabMetadata", "groupMetadata"] as const;
 
 export function getDBName(app: App): string {
 	return `VerticalTabsMetadata-${app.appId}`;
-}
-
-export type VaultDB = Database & {
-	tabMetadata: Table<TabMetadata>;
-	groupMetadata: Table<GroupMetadata>;
-};
-
-export function createDB(app: App): VaultDB {
-	const dbInstance = new Database(getDBName(app));
-	dbInstance.version(1).stores({
-		tabMetadata: "id",
-		groupMetadata: "id",
-	});
-	return dbInstance as VaultDB;
 }
 
 export type Metadata = TabMetadata | GroupMetadata;

@@ -3,7 +3,6 @@ import {
 	ItemView,
 	MarkdownView,
 	OpenViewState,
-	Platform,
 	Plugin,
 	TFile,
 	View,
@@ -11,6 +10,7 @@ import {
 	WorkspaceLeaf,
 	WorkspaceParent,
 	addIcon,
+	Platform,
 	requireApiVersion,
 } from "obsidian";
 import {
@@ -25,7 +25,7 @@ import {
 import { around } from "monkey-around";
 import { ZOOM_FACTOR_TOLERANCE } from "./services/TabZoom";
 import { hydrateViewState, useViewState } from "./models/ViewState";
-import { hydrateTabCacheStore } from "./stores/TabCacheStore";
+import { hydrateTabCacheStore, tabCacheStore } from "./stores/TabCacheStore";
 import { ObsidianVerticalTabsSettingTab } from "./views/SettingTab";
 import { loadDisableOnThisDevice, useSettings } from "./models/PluginContext";
 import {
@@ -44,11 +44,15 @@ import { VERTICAL_TABS_ICON } from "./icon";
 import { getOpenFileOfLeaf } from "./services/GetTabs";
 import { managedLeafStore } from "./stores/ManagedLeafStore";
 import { isHoverEditorEnabled } from "./services/HoverEditorTabs";
-import { removeAllTabControlButtons } from "./services/TabControlButtons";
 import {
 	refreshExtraHeaderButtons,
 	removeAllExtraHeaderButtons,
 } from "./services/ExtraHeaderButtons";
+import { removeAllMissionControlToggles } from "./services/MissionControlToggle";
+import { patchLayoutRestore } from "./services/LayoutRestore";
+import { patchStartupSnapshot } from "./services/StartupSnapshot";
+import { registerMobileTabSwitcher } from "./services/MobileTabSwitcher";
+import { registerGroupSync } from "./services/GroupSync";
 import { ViewEphemeralState } from "obsidian-typings";
 import { applyTabTitle } from "./services/Customization";
 import { localStorageService } from "./stores/LocalStorageService";
@@ -57,6 +61,7 @@ import {
 	disableUniversalCanSplit,
 	enableUniversalCanSplit,
 	patchPlatformCanSplit,
+	runWithCanSplit,
 } from "./services/PlatformCanSplit";
 import { registerCommands } from "./commands";
 import { registerEvents } from "./events";
@@ -65,10 +70,19 @@ import { autoRefresh } from "src/services/Refresh";
 import { eventBindingService } from "./stores/EventBindingService";
 import { DragDetectionService } from "./services/DragDetection";
 import { refreshSelfVisibilityLabels } from "./services/HorizontalTabVisibility";
+import {
+	clearSpaceVisibility,
+	hydrateSpaceStore,
+	reconcileSpaces,
+	restoreSuspendedSpaces,
+	suspendHiddenSpaces,
+} from "./stores/SpaceStore";
 
 export default class ObsidianVerticalTabs extends Plugin {
 	settings: Settings = DEFAULT_SETTINGS;
 	dragDetectionService: DragDetectionService | null = null;
+	private readyFrameId: number | null = null;
+	private readyFallbackTimer: number | null = null;
 
 	async onload() {
 		this.register(patchPlatformCanSplit());
@@ -92,20 +106,80 @@ export default class ObsidianVerticalTabs extends Plugin {
 		);
 		this.registerHoverLinkSource("vertical-tabs", {
 			defaultMod: true,
-			display: "Vertical Tabs",
+			display: "Vertical Tabs X",
 		});
 		registerEvents(this);
+		this.registerSpaceEvents();
+		registerMobileTabSwitcher(this);
+		const groupSync = registerGroupSync(this);
 		registerCommands(this);
-		await this.updateViewStates();
 		await this.patchViews();
 		this.addSettingTab(new ObsidianVerticalTabsSettingTab(this.app, this));
 		await this.initialize();
 		this.app.workspace.onLayoutReady(() => {
-			disableUniversalCanSplit();
-			void this.openVerticalTabs();
-			window.setTimeout(() => {
-				useViewState.getState().refreshToggleButtons(this.app);
-			}, REFRESH_TIMEOUT_LONG);
+			void (async () => {
+				try {
+					disableUniversalCanSplit();
+					await this.openVerticalTabs();
+					if (this.settings.backgroundMode) {
+						void moveSelfToNewGroupAndHide(this.app);
+					}
+					reconcileSpaces(this.app);
+					if (this.settings.enableTabZoom) {
+						this.syncAllTabZooms();
+					}
+					autoRefresh(this);
+
+					let readyFlushed = false;
+					const flushReady = () => {
+						if (readyFlushed) return;
+						readyFlushed = true;
+						if (this.readyFrameId !== null) {
+							window.cancelAnimationFrame(this.readyFrameId);
+							this.readyFrameId = null;
+						}
+						if (this.readyFallbackTimer !== null) {
+							window.clearTimeout(this.readyFallbackTimer);
+							this.readyFallbackTimer = null;
+						}
+						void this.updateViewStates().then(() => {
+							this.toggle("vt-ready", true);
+							window.dispatchEvent(new Event("resize"));
+						});
+					};
+					this.readyFrameId = window.requestAnimationFrame(flushReady);
+					this.readyFallbackTimer = window.setTimeout(flushReady, 100);
+
+					const restored = await restoreSuspendedSpaces(
+						this.app,
+						async (paneId, title) => {
+							await tabCacheStore
+								.getActions()
+								.saveGroupMetadata(paneId, { title });
+						},
+						runWithCanSplit
+					);
+					if (restored) {
+						reconcileSpaces(this.app);
+						if (this.settings.enableTabZoom) {
+							this.syncAllTabZooms();
+						}
+						autoRefresh(this);
+					}
+					window.setTimeout(() => {
+						useViewState
+							.getState()
+							.refreshToggleButtons(this.app);
+					}, REFRESH_TIMEOUT_LONG);
+					// After the plugin's own restore: take newer groups from
+					// another device, then start sharing this device's
+					await groupSync.start();
+				} catch (err) {
+					console.error("Vertical Tabs X onLayoutReady failed:", err);
+					await this.updateViewStates();
+					this.toggle("vt-ready", true);
+				}
+			})();
 		});
 	}
 
@@ -114,25 +188,39 @@ export default class ObsidianVerticalTabs extends Plugin {
 		const settings = await useSettings.getState().loadSettings(this);
 		if (settings.ephemeralTabs) initEphemeralTabs(this.app);
 		if (settings.enhancedKeyboardTabSwitch) modifyViewCueCallback(this.app);
-		if (settings.backgroundMode) void moveSelfToNewGroupAndHide(this.app);
 		this.dragDetectionService = new DragDetectionService(this.app, this);
 		this.dragDetectionService.initialize();
-		autoRefresh(this);
+		if (this.app.workspace.layoutReady) {
+			autoRefresh(this);
+		}
 	}
 
 	async setupLocalStorageService() {
 		localStorageService.init(this.app);
 		hydrateViewState();
 		hydrateTabCacheStore();
+		hydrateSpaceStore();
+		// Needs the hydrated groups; must be in place before Obsidian restores the layout
+		if (!loadDisableOnThisDevice()) {
+			this.register(patchLayoutRestore());
+			if (Platform.isDesktopApp) this.register(patchStartupSnapshot());
+			if (!this.app.workspace.layoutReady) this.applyBodyClasses();
+		}
 	}
 
 	async openVerticalTabs() {
 		try {
-			const leaf: WorkspaceLeaf | null =
-				this.app.workspace.getLeavesOfType(VERTICAL_TABS_VIEW)[0] ??
-				this.app.workspace.getLeftLeaf(false);
+			const existing =
+				this.app.workspace.getLeavesOfType(VERTICAL_TABS_VIEW)[0];
+			if (existing) {
+				if (requireApiVersion("1.7.2")) {
+					await existing.loadIfDeferred();
+				}
+				return;
+			}
+			const leaf = this.app.workspace.getLeftLeaf(false);
 			if (!leaf) return;
-			void leaf.setViewState({ type: VERTICAL_TABS_VIEW, active: false });
+			await leaf.setViewState({ type: VERTICAL_TABS_VIEW, active: false });
 			if (requireApiVersion("1.7.2")) await leaf.loadIfDeferred();
 		} catch {
 			// do nothing
@@ -140,16 +228,61 @@ export default class ObsidianVerticalTabs extends Plugin {
 	}
 
 	onunload() {
+		if (this.readyFrameId !== null) {
+			window.cancelAnimationFrame(this.readyFrameId);
+			this.readyFrameId = null;
+		}
+		if (this.readyFallbackTimer !== null) {
+			window.clearTimeout(this.readyFallbackTimer);
+			this.readyFallbackTimer = null;
+		}
+		this.toggle(
+			[
+				"vt-ready",
+				"vt-switcher-mission-control",
+				"vt-hide-sidebars",
+				"vt-show-active-tabs",
+				"vt-scrollable-tabs",
+				"vt-auto-hide-horizontal-tabs",
+				"vt-trim-tab-names",
+				"vt-show-more-buttons",
+				"vt-use-tab-editing",
+				"vt-enable-tab-zoom",
+				"vt-ephemeral-tabs",
+				"vt-background-mode",
+				"vt-prefer-new-tab",
+				"vt-allow-workspace-split",
+			],
+			false
+		);
 		if (this.settings.enhancedKeyboardTabSwitch) {
 			useViewState.getState().resetViewCueCallback(this.app);
 		}
-		removeAllTabControlButtons(this.app);
 		removeAllExtraHeaderButtons(this.app);
+		removeAllMissionControlToggles();
 		if (this.dragDetectionService) {
 			this.dragDetectionService.cleanup();
 			this.dragDetectionService = null;
 		}
 		eventBindingService.unbindAll();
+		suspendHiddenSpaces(
+			this.app,
+			(paneId) =>
+				tabCacheStore.getState().groupMetadata.get(paneId)?.title
+		);
+		clearSpaceVisibility();
+	}
+
+	// Vertical Tabs X: keep top-level groups in sync with the workspace
+	registerSpaceEvents() {
+		const workspace = this.app.workspace;
+		const sync = () => reconcileSpaces(this.app);
+		this.registerEvent(
+			workspace.on("active-leaf-change", (leaf) =>
+				reconcileSpaces(this.app, leaf)
+			)
+		);
+		this.registerEvent(workspace.on("layout-change", sync));
 	}
 
 	async loadSettings() {
@@ -165,6 +298,18 @@ export default class ObsidianVerticalTabs extends Plugin {
 	}
 
 	async updateViewStates() {
+		this.applyBodyClasses();
+		refreshExtraHeaderButtons(this.app, this);
+		refreshSelfVisibilityLabels(this.app, this.settings.autoHideHorizontalTabs);
+	}
+
+	// Vertical Tabs X: CSS-only switches. Applied at load too, before Obsidian
+	// paints the restored layout, so the first frame already has the final look.
+	private applyBodyClasses() {
+		// Vertical Tabs X: All Tabs highlight colour ("" = theme accent)
+		activeDocument.body.setCssProps({
+			"--vt-umc-highlight": this.settings.allTabsHighlightColor || "",
+		});
 		this.toggle("vt-hide-sidebars", this.settings.hideSidebars);
 		this.toggle("vt-show-active-tabs", this.settings.showActiveTabs);
 		this.toggle("vt-scrollable-tabs", this.settings.scrollableTabs);
@@ -172,56 +317,52 @@ export default class ObsidianVerticalTabs extends Plugin {
 			"vt-auto-hide-horizontal-tabs",
 			this.settings.autoHideHorizontalTabs
 		);
-		this.toggle("vt-exclude-self", this.settings.sidebarExcludeSelf);
 		this.toggle("vt-trim-tab-names", this.settings.trimTabNames);
 		this.toggle("vt-show-more-buttons", this.settings.showMoreButtons);
 		this.toggle("vt-use-tab-editing", this.settings.useTabEditing);
-		this.toggle("vt-zen-mode", this.settings.zenMode);
-		this.toggle("vt-auto-hide-tabs", this.settings.showActiveTabsInZenMode);
 		this.toggle("vt-enable-tab-zoom", this.settings.enableTabZoom);
 		this.toggle("vt-ephemeral-tabs", this.settings.ephemeralTabs);
 		this.toggle("vt-background-mode", this.settings.backgroundMode);
-		this.toggle(
-			"vt-mission-control-view-disable-pointer",
-			this.settings.disablePointerInMissionControlView
-		);
 		this.toggle("vt-prefer-new-tab", this.settings.alwaysOpenInNewTab);
 		this.toggle(
 			"vt-allow-workspace-split",
 			this.settings.allowWorkspaceSplitOnPhone
 		);
+	}
 
-		refreshExtraHeaderButtons(this.app, this);
-		refreshSelfVisibilityLabels(this.app, this.settings.autoHideHorizontalTabs);
-
-		// Limit visible groups to 2 when allowWorkspaceSplitOnPhone is enabled on mobile
-		if (Platform.isMobile && this.settings.allowWorkspaceSplitOnPhone) {
-			window.setTimeout(() =>
-				useViewState.getState().limitVisibleGroupsOnPhone(this.app)
-			);
+	private applyZoomToView(view: View, zoom: number) {
+		if (!this.settings.enableTabZoom || !this.app.workspace.layoutReady) {
+			return;
 		}
+		if (zoom <= 0) return;
+		const isNonUnitaryZoom = Math.abs(zoom - 1) > ZOOM_FACTOR_TOLERANCE;
+		if (isNonUnitaryZoom) {
+			view.containerEl.setCssProps({
+				"--vt-tab-zoom-factor": zoom.toString(),
+			});
+		} else {
+			view.containerEl.setCssProps({
+				"--vt-tab-zoom-factor": "",
+			});
+		}
+		view.leaf.containerEl?.toggleClass(
+			"vt-apply-tab-zoom",
+			isNonUnitaryZoom
+		);
+	}
+
+	private syncAllTabZooms() {
+		this.app.workspace.iterateAllLeaves((leaf) => {
+			const view = leaf.view as (View & { zoom?: number }) | undefined;
+			if (view && typeof view.zoom === "number") {
+				this.applyZoomToView(view, view.zoom);
+			}
+		});
 	}
 
 	async patchViews() {
 		const applyZoom = (view: View, zoom: number) => {
-			if (!this.settings.enableTabZoom) {
-				return;
-			}
-			if (zoom <= 0) return;
-			const isNonUnitaryZoom = Math.abs(zoom - 1) > ZOOM_FACTOR_TOLERANCE;
-			if (isNonUnitaryZoom) {
-				view.containerEl.setCssProps({
-					"--vt-tab-zoom-factor": zoom.toString(),
-				});
-			} else {
-				view.containerEl.setCssProps({
-					"--vt-tab-zoom-factor": "",
-				});
-			}
-			view.leaf.containerEl?.toggleClass(
-				"vt-apply-tab-zoom",
-				isNonUnitaryZoom
-			);
+			this.applyZoomToView(view, zoom);
 		};
 
 		this.register(
@@ -260,21 +401,20 @@ export default class ObsidianVerticalTabs extends Plugin {
 		): boolean => {
 			if (this.settings.alwaysOpenInNewTab) {
 				return false;
-			} else if (
-				this.settings.ephemeralTabs ||
-				this.settings.smartNavigation
-			) {
-				const ephemeralTabsecision =
+			}
+			if (this.settings.ephemeralTabs) {
+				const ephemeralAllowed =
 					target.isEphemeral === undefined || target.isEphemeral
 						? fallback()
 						: false;
-				const smartNavigationDecision = useViewState
+				if (!ephemeralAllowed) return false;
+			}
+			if (this.settings.smartNavigation) {
+				return useViewState
 					.getState()
 					.executeSmartNavigation(this.app, target, fallback);
-				return ephemeralTabsecision && smartNavigationDecision;
-			} else {
-				return fallback();
 			}
+			return fallback();
 		};
 
 		const modifyOpenFile = async (
@@ -317,45 +457,91 @@ export default class ObsidianVerticalTabs extends Plugin {
 			if (!found) return fallback(target, file, openState);
 		};
 
-		const modifyDetach = (target: WorkspaceLeaf) => {
+		const modifyDetach = (
+			target: WorkspaceLeaf,
+			detachOriginal: () => void
+		) => {
 			const parent = target.parent;
-			if (!parent?.children) return;
+			if (!parent?.children) {
+				detachOriginal();
+				return;
+			}
 			const targetIndex = parent.children.indexOf(target);
 			const count = parent.children.length;
 			// Only apply when closing the selected tab. Programmatic detaches
 			// (dedup, ephemeral cleanup, etc.) must not override selection. (#231)
-			if (targetIndex < 0 || parent.currentTab !== targetIndex) return;
-			if (count <= 1) return;
-			switch (this.settings.tabClosingBehavior) {
-				case TabClosingBehavior.ActiveLeft:
-					parent.selectTabIndex(Math.max(0, targetIndex - 1));
-					break;
-				case TabClosingBehavior.ActiveRight: {
-					const rightTabIndex = targetIndex + 1;
-					const leftTabIndex = targetIndex - 1;
-					parent.selectTabIndex(
-						rightTabIndex < count
-							? rightTabIndex
-							: Math.max(0, leftTabIndex)
-					);
-					break;
+			const isClosingSelected =
+				targetIndex >= 0 && parent.currentTab === targetIndex && count > 1;
+			let nextLeaf: WorkspaceLeaf | null = null;
+			if (isClosingSelected) {
+				switch (this.settings.tabClosingBehavior) {
+					case TabClosingBehavior.ActiveTop:
+						nextLeaf =
+							parent.children[targetIndex === 0 ? 1 : 0] ?? null;
+						break;
+					case TabClosingBehavior.ActiveLeft:
+						nextLeaf =
+							parent.children[Math.max(0, targetIndex - 1)] ??
+							null;
+						break;
+					case TabClosingBehavior.ActiveRight: {
+						const rightTabIndex = targetIndex + 1;
+						const leftTabIndex = targetIndex - 1;
+						nextLeaf =
+							parent.children[
+								rightTabIndex < count
+									? rightTabIndex
+									: Math.max(0, leftTabIndex)
+							] ?? null;
+						break;
+					}
+					case TabClosingBehavior.ActiveRecent: {
+						let recentTabIndex = Math.max(0, targetIndex - 1);
+						let recentActiveTime = -1;
+						parent.children.forEach((leaf, index) => {
+							if (leaf === target) return;
+							const activeTime = leaf.activeTime ?? 0;
+							if (activeTime > recentActiveTime) {
+								recentTabIndex = index;
+								recentActiveTime = activeTime;
+							}
+						});
+						nextLeaf = parent.children[recentTabIndex] ?? null;
+						break;
+					}
 				}
-				case TabClosingBehavior.ActiveRecent: {
-					let recentTabIndex = Math.max(0, targetIndex - 1);
-					let recentActiveTime = -1;
-					parent.children.forEach((leaf, index) => {
-						if (leaf === target) return;
-						const activeTime = leaf.activeTime ?? 0;
-						if (activeTime > recentActiveTime) {
-							recentTabIndex = index;
-							recentActiveTime = activeTime;
-						}
-					});
-					parent.selectTabIndex(recentTabIndex);
-					break;
+				if (nextLeaf) {
+					const nextIdx = parent.children.indexOf(nextLeaf);
+					if (nextIdx >= 0) parent.selectTabIndex(nextIdx);
+				}
+			}
+			detachOriginal();
+			if (
+				isClosingSelected &&
+				nextLeaf &&
+				parent.children.includes(nextLeaf)
+			) {
+				parent.selectTab(nextLeaf);
+				if (nextLeaf.getRoot() === this.app.workspace.rootSplit) {
+					this.app.workspace.setActiveLeaf(nextLeaf, { focus: true });
 				}
 			}
 		};
+
+		let titleTickTimer: number | null = null;
+		const scheduleTitleRefresh = () => {
+			if (titleTickTimer !== null) return;
+			titleTickTimer = window.setTimeout(() => {
+				titleTickTimer = null;
+				useViewState.getState().bumpActiveFileTick();
+			}, 16);
+		};
+		this.register(() => {
+			if (titleTickTimer !== null) {
+				window.clearTimeout(titleTickTimer);
+				titleTickTimer = null;
+			}
+		});
 
 		this.register(
 			around(WorkspaceLeaf.prototype, {
@@ -392,57 +578,60 @@ export default class ObsidianVerticalTabs extends Plugin {
 								return fallback(this, file, openState);
 						}
 						if (openState) {
-							void modifyOpenFile(
+							return modifyOpenFile(
 								this,
 								file,
 								openState,
 								fallback
 							);
-						} else {
-							return fallback(this, file, openState);
 						}
 						return fallback(this, file, openState);
 					};
 				},
 				detach(old) {
 					return function (this: WorkspaceLeaf) {
-						modifyDetach(this);
-						old.call(this);
+						modifyDetach(this, () => old.call(this));
 					};
 				},
 				updateHeader(old) {
 					return function (this: WorkspaceLeaf) {
 						const result = old.call(this);
 						applyTabTitle(this);
+						if (this.app?.workspace?.layoutReady) {
+							scheduleTitleRefresh();
+						}
 						return result;
 					};
 				},
 			})
 		);
 
-		around(Workspace.prototype, {
-			openLinkText(old) {
-				return async function (
-					this: Workspace,
-					linkText: string,
-					sourcePath: string,
-					newLeaf?: boolean,
-					openViewState?: OpenViewState
-				) {
-					const { addOpenLinkTextTask } = linkTasksStore.getActions();
-					const { path, subpath } = parseLink(linkText);
-					const name = path ? `${path}.md` : sourcePath;
-					addOpenLinkTextTask(name, subpath);
-					return old.call(
-						this,
-						linkText,
-						sourcePath,
-						newLeaf,
-						openViewState
-					);
-				};
-			},
-		});
+		this.register(
+			around(Workspace.prototype, {
+				openLinkText(old) {
+					return async function (
+						this: Workspace,
+						linkText: string,
+						sourcePath: string,
+						newLeaf?: boolean,
+						openViewState?: OpenViewState
+					) {
+						const { addOpenLinkTextTask } =
+							linkTasksStore.getActions();
+						const { path, subpath } = parseLink(linkText);
+						const name = path ? `${path}.md` : sourcePath;
+						addOpenLinkTextTask(name, subpath);
+						return old.call(
+							this,
+							linkText,
+							sourcePath,
+							newLeaf,
+							openViewState
+						);
+					};
+				},
+			})
+		);
 
 		this.register(
 			around(FileView.prototype, {

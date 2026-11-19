@@ -19,5 +19,6 @@
 		"sourceRoot": "/src",
 		"types": ["obsidian-typings"]
 	},
-	"include": ["**/*.ts", "**/*.tsx"]
+	"include": ["**/*.ts", "**/*.tsx"],
+	"exclude": ["node_modules", "dist", "tests"]
 }

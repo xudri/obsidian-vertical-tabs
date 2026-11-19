@@ -2,16 +2,15 @@ import { TabNavigationStrategy } from "./TabNavigation";
 import { NewTabButtonPlacement } from "./NewTab";
 import { TabClosingBehavior } from "src/services/CloseTabs";
 
+export type AllTabsGroupFoldMode = "auto-fold" | "remember" | "always-open";
+
 interface ObsidianVerticalTabsSettings {
 	showActiveTabs: boolean;
 	autoUncollapseGroup: boolean;
 	hideSidebars: boolean;
-	sidebarExcludeSelf: boolean;
 	trimTabNames: boolean;
 	showMoreButtons: boolean;
 	useTabEditing: boolean;
-	zenMode: boolean;
-	showActiveTabsInZenMode: boolean;
 	enableTabZoom: boolean;
 	enhancedKeyboardTabSwitch: boolean;
 	alwaysOpenInNewTab: boolean;
@@ -25,12 +24,14 @@ interface ObsidianVerticalTabsSettings {
 	deduplicatePopupTabs: boolean;
 	linkedFolderLimit: number;
 	linkedFolderSortStrategy: string;
-	continuousViewShowMetadata: boolean;
-	continuousViewShowBacklinks: boolean;
 	columnViewMinWidth: number;
-	missionControlViewZoomFactor: number;
-	disablePointerInMissionControlView: boolean;
 	showMissionControlToggle: boolean;
+	allTabsGroupFoldMode: AllTabsGroupFoldMode;
+	/** Highlight of the selected card/group in All Tabs; "" follows the theme accent. */
+	allTabsHighlightColor: string;
+	quickTabSwitcher: boolean;
+	mobileAllTabsSwitcher: boolean;
+	syncGroupsAcrossDevices: boolean;
 	backgroundMode: boolean;
 	scrollableTabs: boolean;
 	autoCenterActiveTab: boolean;
@@ -38,7 +39,6 @@ interface ObsidianVerticalTabsSettings {
 	autoHideHorizontalTabs: boolean;
 	disableOnThisDevice: boolean;
 	allowWorkspaceSplitOnPhone: boolean;
-	enableUpdateCheck: boolean;
 	newTabButtonPlacement: NewTabButtonPlacement;
 	tabClosingBehavior: TabClosingBehavior;
 }
@@ -47,14 +47,15 @@ export const DEFAULT_SETTINGS: ObsidianVerticalTabsSettings = {
 	showActiveTabs: false,
 	autoUncollapseGroup: false,
 	hideSidebars: true,
-	sidebarExcludeSelf: true,
 	trimTabNames: false,
 	showMoreButtons: false,
-	useTabEditing: true,
-	zenMode: false,
-	showActiveTabsInZenMode: false,
+	// Vertical Tabs X: tab actions are always shown; the "Edit tabs" mode is gone
+	useTabEditing: false,
 	enableTabZoom: false,
 	enhancedKeyboardTabSwitch: false,
+	quickTabSwitcher: true,
+	mobileAllTabsSwitcher: true,
+	syncGroupsAcrossDevices: false,
 	alwaysOpenInNewTab: false,
 	deduplicateTabs: false,
 	ephemeralTabs: false,
@@ -67,11 +68,9 @@ export const DEFAULT_SETTINGS: ObsidianVerticalTabsSettings = {
 	linkedFolderLimit: 5,
 	linkedFolderSortStrategy: "fileNameAToZ",
 	columnViewMinWidth: 300,
-	continuousViewShowMetadata: false,
-	continuousViewShowBacklinks: false,
-	missionControlViewZoomFactor: 0.5,
-	disablePointerInMissionControlView: true,
 	showMissionControlToggle: true,
+	allTabsGroupFoldMode: "auto-fold",
+	allTabsHighlightColor: "",
 	backgroundMode: false,
 	scrollableTabs: true,
 	autoCenterActiveTab: true,
@@ -79,9 +78,8 @@ export const DEFAULT_SETTINGS: ObsidianVerticalTabsSettings = {
 	autoHideHorizontalTabs: false,
 	disableOnThisDevice: false,
 	allowWorkspaceSplitOnPhone: false,
-	enableUpdateCheck: true,
 	newTabButtonPlacement: NewTabButtonPlacement.GroupToolbar,
-	tabClosingBehavior: TabClosingBehavior.ActiveRight,
+	tabClosingBehavior: TabClosingBehavior.ActiveTop,
 };
 
 export type Settings = ObsidianVerticalTabsSettings;
@@ -108,23 +106,11 @@ export function validateAndNormalizeSettings(settings: unknown): Settings {
 	if ("hideSidebars" in input && typeof input.hideSidebars === "boolean") {
 		normalized.hideSidebars = input.hideSidebars;
 	}
-	if ("sidebarExcludeSelf" in input && typeof input.sidebarExcludeSelf === "boolean") {
-		normalized.sidebarExcludeSelf = input.sidebarExcludeSelf;
-	}
 	if ("trimTabNames" in input && typeof input.trimTabNames === "boolean") {
 		normalized.trimTabNames = input.trimTabNames;
 	}
 	if ("showMoreButtons" in input && typeof input.showMoreButtons === "boolean") {
 		normalized.showMoreButtons = input.showMoreButtons;
-	}
-	if ("useTabEditing" in input && typeof input.useTabEditing === "boolean") {
-		normalized.useTabEditing = input.useTabEditing;
-	}
-	if ("zenMode" in input && typeof input.zenMode === "boolean") {
-		normalized.zenMode = input.zenMode;
-	}
-	if ("showActiveTabsInZenMode" in input && typeof input.showActiveTabsInZenMode === "boolean") {
-		normalized.showActiveTabsInZenMode = input.showActiveTabsInZenMode;
 	}
 	if ("enableTabZoom" in input && typeof input.enableTabZoom === "boolean") {
 		normalized.enableTabZoom = input.enableTabZoom;
@@ -156,14 +142,14 @@ export function validateAndNormalizeSettings(settings: unknown): Settings {
 	if ("deduplicatePopupTabs" in input && typeof input.deduplicatePopupTabs === "boolean") {
 		normalized.deduplicatePopupTabs = input.deduplicatePopupTabs;
 	}
-	if ("continuousViewShowMetadata" in input && typeof input.continuousViewShowMetadata === "boolean") {
-		normalized.continuousViewShowMetadata = input.continuousViewShowMetadata;
+	if ("quickTabSwitcher" in input && typeof input.quickTabSwitcher === "boolean") {
+		normalized.quickTabSwitcher = input.quickTabSwitcher;
 	}
-	if ("continuousViewShowBacklinks" in input && typeof input.continuousViewShowBacklinks === "boolean") {
-		normalized.continuousViewShowBacklinks = input.continuousViewShowBacklinks;
+	if ("mobileAllTabsSwitcher" in input && typeof input.mobileAllTabsSwitcher === "boolean") {
+		normalized.mobileAllTabsSwitcher = input.mobileAllTabsSwitcher;
 	}
-	if ("disablePointerInMissionControlView" in input && typeof input.disablePointerInMissionControlView === "boolean") {
-		normalized.disablePointerInMissionControlView = input.disablePointerInMissionControlView;
+	if ("syncGroupsAcrossDevices" in input && typeof input.syncGroupsAcrossDevices === "boolean") {
+		normalized.syncGroupsAcrossDevices = input.syncGroupsAcrossDevices;
 	}
 	if ("backgroundMode" in input && typeof input.backgroundMode === "boolean") {
 		normalized.backgroundMode = input.backgroundMode;
@@ -183,11 +169,24 @@ export function validateAndNormalizeSettings(settings: unknown): Settings {
 	if ("allowWorkspaceSplitOnPhone" in input && typeof input.allowWorkspaceSplitOnPhone === "boolean") {
 		normalized.allowWorkspaceSplitOnPhone = input.allowWorkspaceSplitOnPhone;
 	}
-	if ("enableUpdateCheck" in input && typeof input.enableUpdateCheck === "boolean") {
-		normalized.enableUpdateCheck = input.enableUpdateCheck;
-	}
 	if ("showMissionControlToggle" in input && typeof input.showMissionControlToggle === "boolean") {
 		normalized.showMissionControlToggle = input.showMissionControlToggle;
+	}
+	if (
+		"allTabsGroupFoldMode" in input &&
+		(input.allTabsGroupFoldMode === "auto-fold" ||
+			input.allTabsGroupFoldMode === "remember" ||
+			input.allTabsGroupFoldMode === "always-open")
+	) {
+		normalized.allTabsGroupFoldMode = input.allTabsGroupFoldMode;
+	}
+	if (
+		"allTabsHighlightColor" in input &&
+		typeof input.allTabsHighlightColor === "string" &&
+		(input.allTabsHighlightColor === "" ||
+			/^#[0-9a-f]{6}$/i.test(input.allTabsHighlightColor))
+	) {
+		normalized.allTabsHighlightColor = input.allTabsHighlightColor;
 	}
 	if ("tabClosingBehavior" in input && typeof input.tabClosingBehavior === "string") {
 		const validBehaviors = Object.values(TabClosingBehavior);
@@ -211,12 +210,6 @@ export function validateAndNormalizeSettings(settings: unknown): Settings {
 		const value = Number(input.columnViewMinWidth);
 		if (isFinite(value) && !isNaN(value)) {
 			normalized.columnViewMinWidth = value;
-		}
-	}
-	if ("missionControlViewZoomFactor" in input) {
-		const value = Number(input.missionControlViewZoomFactor);
-		if (isFinite(value) && !isNaN(value)) {
-			normalized.missionControlViewZoomFactor = value;
 		}
 	}
 	if ("scrollableTabsMinWidth" in input) {

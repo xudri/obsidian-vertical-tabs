@@ -4,6 +4,8 @@ import { Root, createRoot } from "react-dom/client";
 import { NavigationContainer } from "../components/NavigationContainer";
 import { PluginContext } from "../models/PluginContext";
 import ObsidianVerticalTabs from "../main";
+import { autoRefresh } from "src/services/Refresh";
+import { reconcileSpaces } from "src/stores/SpaceStore";
 
 export const VERTICAL_TABS_VIEW = "vertical-tabs";
 
@@ -37,6 +39,8 @@ export class VerticalTabsView extends View {
 				</PluginContext.Provider>
 			</StrictMode>
 		);
+		reconcileSpaces(this.app);
+		autoRefresh(this.plugin);
 	}
 
 	async onClose() {

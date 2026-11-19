@@ -11,6 +11,7 @@ import { VERTICAL_TABS_VIEW } from "src/views/VerticalTabsView";
 import { REFRESH_TIMEOUT_LONG } from "src/constants/Timeouts";
 import { tabCacheStore } from "src/stores/TabCacheStore";
 import { runWithCanSplit } from "./PlatformCanSplit";
+import { expectPaneIn, NEW_SPACE } from "src/stores/SpaceStore";
 
 export function reapplyEphemeralState(
 	leaf: WorkspaceLeaf,
@@ -91,9 +92,14 @@ export function moveTabToEnd(
 	return sourceLeaf;
 }
 
+/**
+ * Move a tab into a new pane. By default the pane starts a new top-level
+ * group; pass `space` to make it a sub-group of an existing group instead.
+ */
 export async function moveTabToNewGroup(
 	app: App,
-	sourceID: Identifier
+	sourceID: Identifier,
+	space: Identifier = NEW_SPACE
 ): Promise<WorkspaceLeaf | null> {
 	const sourceLeaf = app.workspace.getLeafById(sourceID);
 	if (!sourceLeaf) return null;
@@ -101,6 +107,7 @@ export async function moveTabToNewGroup(
 	const height = sourceParent.containerEl.clientHeight;
 	const width = sourceParent.containerEl.clientWidth;
 	const preferredDirection = height > width ? "horizontal" : "vertical";
+	expectPaneIn(space);
 	const targetLeaf = await runWithCanSplit(() =>
 		app.workspace.duplicateLeaf(sourceLeaf, "split", preferredDirection)
 	);
@@ -266,7 +273,8 @@ export function moveMultipleTabsToEnd(
 
 export async function moveMultipleTabsToNewGroup(
 	app: App,
-	sourceIDs: Identifier[]
+	sourceIDs: Identifier[],
+	space: Identifier = NEW_SPACE
 ): Promise<WorkspaceLeaf[]> {
 	if (sourceIDs.length === 0) return [];
 
@@ -289,6 +297,7 @@ export async function moveMultipleTabsToNewGroup(
 	const preferredDirection = height > width ? "horizontal" : "vertical";
 
 	// Create new group with first tab
+	expectPaneIn(space);
 	const firstTargetLeaf = await runWithCanSplit(() =>
 		app.workspace.duplicateLeaf(
 			firstSourceLeaf,

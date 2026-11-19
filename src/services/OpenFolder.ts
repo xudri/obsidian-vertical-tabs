@@ -202,12 +202,14 @@ export function addMenuItemsToFolderContextMenu(
 		item
 			.setSection("folder-navigation")
 			.setTitle("Open folder in new group")
+			.setIcon("lucide-folder-open")
 			.onClick(() => handleOpenFolder(app, folder, false))
 	);
 	menu.addItem((item) =>
 		item
 			.setSection("folder-navigation")
 			.setTitle("Open folder recursively in new group")
+			.setIcon("lucide-folder-tree")
 			.onClick(() => handleOpenFolder(app, folder, true))
 	);
 }

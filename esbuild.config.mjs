@@ -45,6 +45,14 @@ const context = await esbuild.context({
 	logLevel: "info",
 	sourcemap: mode === "dev" ? "inline" : false,
 	treeShaking: true,
+	// Vertical Tabs X (1.8.0): Preact's React-compatible layer instead of
+	// React/ReactDOM, about 115 KB smaller.
+	alias: {
+		react: "preact/compat",
+		"react-dom": "preact/compat",
+		"react-dom/client": "preact/compat/client",
+		"react/jsx-runtime": "preact/jsx-runtime",
+	},
 	outdir: "dist",
 	plugins: [sassPlugin()],
 });

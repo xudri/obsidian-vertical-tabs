@@ -1,6 +1,5 @@
 @use "styles/Root.scss";
 @use "styles/ShowActiveTabs.scss";
-@use "styles/ZenMode.scss";
 @use "styles/TreeItem.scss";
 @use "styles/Tab.scss";
 @use "styles/TabSlot.scss";
@@ -17,24 +16,19 @@
 @use "styles/ShowMoreButtons.scss";
 @use "styles/SettingTab.scss";
 @use "styles/BackgroundMode.scss";
-@use "styles/ContinuousView.scss";
 @use "styles/ColumnView.scss";
 @use "styles/MissionControlView.scss";
 @use "styles/LinkedGroup.scss";
-@use "styles/HistoryBrowserModal.scss";
 @use "styles/MobileDrawers.scss";
 @use "styles/Support.scss";
 @use "styles/FramelessWindowTitle.scss";
 @use "styles/ScrollableTabs.scss";
 @use "styles/AutoHideHorizontalTabs.scss";
-@use "styles/NativeDragTabs.scss";
 @use "styles/SettingWarningBanner.scss";
 @use "styles/WorkspaceSplitOnPhone.scss";
-@use "styles/BetaVersion.scss";
 @use "styles/GroupNameModal.scss";
-@use "styles/Customization.scss";
-@use "styles/IconSelectionModal.scss";
 @use "styles/ResetModal.scss";
+@use "styles/Spaces.scss";
 
 .obsidian-vertical-tabs-container .tree-item.is-tab .tree-item-icon svg {
 	width: var(--icon-xs);
@@ -47,8 +41,7 @@ body.vt-hide-sidebars
 	display: none;
 }
 
-body.vt-exclude-self
-	.obsidian-vertical-tabs-container
+.obsidian-vertical-tabs-container
 	.tree-item.is-tab[data-type="vertical-tabs"] {
 	display: none;
 }

@@ -1,15 +1,15 @@
-body.is-phone {
+body.is-phone.vt-ready {
 	&.vt-allow-workspace-split {
 		.mod-root {
-			.workspace-split:has(.workspace-tabs:not(.is-hidden)),
-			.workspace-tabs:not(.is-hidden) {
+			.workspace-split:not(.vt-space-hidden),
+			.workspace-tabs:not(.vt-space-hidden) {
 				display: flex !important;
 			}
 		}
 
 		.mod-root {
-			.workspace-split:not(:has(.workspace-tabs:not(.is-hidden))),
-			.workspace-tabs.is-hidden {
+			.workspace-split.vt-space-hidden,
+			.workspace-tabs.vt-space-hidden {
 				display: none !important;
 			}
 		}

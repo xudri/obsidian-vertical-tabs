@@ -1,11 +1,11 @@
-body:not(.is-grabbing):not(.is-fullscreen).is-hidden-frameless {
+body.vt-ready:not(.is-grabbing):not(.is-fullscreen).is-hidden-frameless {
 	// Make top tab headers draggable for window movement (#174)
 	.vt-mod-top-space .workspace-tab-header-container {
 		-webkit-app-region: drag;
 	}
 
-	// Make root workspace draggable when all tab headers are manually hidden
-	.workspace-split.mod-root:not(:has(.workspace-tabs:not(.is-hidden))) {
+	// Make root workspace draggable when no pane is shown
+	.workspace-split.mod-root.vt-root-empty {
 		-webkit-app-region: drag;
 	}
 }

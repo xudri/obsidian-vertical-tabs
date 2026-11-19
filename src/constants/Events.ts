@@ -15,4 +15,6 @@ export const EVENTS = {
 	ON_TAB_MENU: "vertical-tabs:on-tab-menu",
 	ON_TABS_MENU: "vertical-tabs:on-tabs-menu",
 	ON_GROUP_MENU: "vertical-tabs:on-group-menu",
+	// Vertical Tabs X: icons copied from other plugins may have changed
+	REFRESH_ICONS: "vertical-tabs-x:refresh-icons",
 } as const;

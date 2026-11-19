@@ -11,12 +11,13 @@ import {
 import { IconButton } from "./IconButton";
 import { useViewState } from "src/models/ViewState";
 import { useApp, useSettings } from "src/models/PluginContext";
-import { GroupType } from "src/models/VTWorkspace";
-import { moveTabToEnd } from "src/services/MoveTab";
-import { runWithCanSplit } from "src/services/PlatformCanSplit";
-import { WorkspaceParent } from "obsidian";
+import { GroupType, Identifier } from "src/models/VTWorkspace";
+import { Platform, WorkspaceParent } from "obsidian";
 import { EVENTS } from "src/constants/Events";
-import { DEFAULT_GROUP_TITLE } from "src/constants/Predefined";
+import {
+	DEFAULT_GROUP_TITLE,
+	DEFAULT_SUB_GROUP_TITLE,
+} from "src/constants/Predefined";
 import {
 	createBookmarkForGroup,
 	loadNameFromBookmark,
@@ -41,18 +42,42 @@ import {
 } from "src/services/WikiLinks";
 import { insertToEditor } from "src/services/InsertText";
 import { REFRESH_TIMEOUT } from "src/constants/Timeouts";
-import {
-	addColorOptionsToMenu,
-	applyColor,
-	removeColor,
-} from "src/services/Customization";
-import { IconSelectionModal } from "src/views/IconSelectionModal";
-import { createVTMenu } from "src/services/Menu";
+import { removeColor } from "src/services/Customization";
+import { applyMenuIcons, createVTMenu } from "src/services/Menu";
 import { eventBindingService } from "src/stores/EventBindingService";
+import {
+	activatePane,
+	getSubGroupId,
+	isPaneShown,
+	moveSubGroupToSpace,
+	NEW_SPACE,
+	setSubGroupSplit,
+	spaceStore,
+} from "src/stores/SpaceStore";
+import {
+	createNewTabInPane,
+	createSubGroup,
+	listSpaces,
+	pickPaneColor,
+} from "src/services/SpaceActions";
+import { t } from "src/i18n";
+
+const VIEW_ICONS: Record<GroupViewType, string> = {
+	[GroupViewType.Default]: "rows-3",
+	[GroupViewType.ColumnView]: "columns-3",
+};
 
 interface GroupProps {
 	type: GroupType;
 	group: WorkspaceParent | null;
+	/** Listed under a group header (or the dropdown) as one of its sub-groups. */
+	nested?: boolean;
+	/** The only pane of the open group: its tabs are listed without a header. */
+	headless?: boolean;
+	/** Canonical sub-group ID (shared across free splits inside this sub-group). */
+	subGroupID?: Identifier;
+	/** All Obsidian pane IDs grouped under this sub-group header. */
+	memberGroupIDs?: Identifier[];
 	children?: (isSingleGroup: boolean, viewType: GroupViewType) => ReactNode;
 }
 
@@ -66,13 +91,22 @@ export const Group = (props: GroupProps) => {
 	const app = useApp();
 	const workspace = app.workspace;
 
-	const { type, children, group } = props;
+	const {
+		type,
+		children,
+		group,
+		nested,
+		headless,
+		subGroupID,
+		memberGroupIDs,
+	} = props;
+	const effectiveID = subGroupID ?? group?.id;
+	const memberIDs = memberGroupIDs ?? (group ? [group.id] : []);
 
 	/* Actions (for mutating the shared store) */
 	const { hasOnlyOneGroup, saveGroupMetadata } = tabCacheStore.getActions();
 	const {
 		toggleCollapsedGroup,
-		toggleHiddenGroup,
 		getLinkedFolder,
 		removeLinkedGroup,
 	} = useViewState();
@@ -88,21 +122,63 @@ export const Group = (props: GroupProps) => {
 	);
 
 	/* Store states (managed by zustand, shared by components) */
-	const customColor = tabCacheStore((state) =>
-		group ? state.groupMetadata.get(group.id)?.color : undefined
-	);
-	const customIcon = tabCacheStore((state) =>
-		group ? state.groupMetadata.get(group.id)?.icon : undefined
-	);
-	const customTitle = tabCacheStore((state) =>
-		group ? state.groupMetadata.get(group.id)?.title : undefined
-	);
+	const customTitle = tabCacheStore((state) => {
+		if (!effectiveID) return undefined;
+		const direct = state.groupMetadata.get(effectiveID)?.title;
+		if (direct) return direct;
+		for (const mid of memberIDs) {
+			const mt = state.groupMetadata.get(mid)?.title;
+			if (mt) return mt;
+		}
+		return undefined;
+	});
 	const collapsedGroups = useViewState((state) => state.collapsedGroups);
-	const isHidden = useViewState(
-		(state) => !!group && state.hiddenGroups.includes(group.id)
-	);
 	const lastActiveLeaf = useViewState((state) => state.latestActiveLeaf);
 	const activeFileTick = useViewState((state) => state.activeFileTick);
+	// Vertical Tabs X: the top-level group ("space") this pane belongs to
+	const spaceID = spaceStore((state) =>
+		group ? state.paneToSpace[group.id] : undefined
+	);
+	const spaceMeta = spaceStore((state) =>
+		spaceID ? state.meta[spaceID] : undefined
+	);
+	const paneColor = spaceStore((state) => {
+		if (!effectiveID) return undefined;
+		if (state.paneColors[effectiveID] !== undefined) {
+			return state.paneColors[effectiveID];
+		}
+		for (const mid of memberIDs) {
+			if (state.paneColors[mid] !== undefined) {
+				return state.paneColors[mid];
+			}
+		}
+		return undefined;
+	});
+	// Marked to be shown side by side with the other split sub-groups
+	// Vertical Tabs X: phones show one pane at a time; the split controls
+	// only make sense once "Allow workspace split" is on
+	const allowPhoneSplit = useSettings(
+		(state) => state.allowWorkspaceSplitOnPhone
+	);
+	const canShowSplit = !Platform.isPhone || allowPhoneSplit;
+	const isSplit = spaceStore(
+		(state) =>
+			memberIDs.length > 0 && memberIDs.some((id) => !!state.splitPanes[id])
+	);
+	// Currently visible in the editor area
+	const isShown = spaceStore((state) =>
+		memberIDs.some((id) => isPaneShown(state, id))
+	);
+	const spaceSize = spaceStore((state) => {
+		if (!group) return 0;
+		const space = state.paneToSpace[group.id];
+		if (!space) return 0;
+		const subGroups = new Set<string>();
+		Object.entries(state.paneToSpace).forEach(([pid, sp]) => {
+			if (sp === space) subGroups.add(getSubGroupId(state, pid));
+		});
+		return subGroups.size;
+	});
 
 	/* Internal states (managed by the component) */
 	const [isEditing, setIsEditing] = useState(false);
@@ -121,13 +197,20 @@ export const Group = (props: GroupProps) => {
 		(isSidebar && collapsedGroups.includes(type));
 	const isSingleGroupInRoot = hasOnlyOneGroup() && !isSidebar && !!group;
 	const isSingleGroupInView = hideSidebars && isSingleGroupInRoot;
-	const isActiveGroup = group?.id === lastActiveLeaf?.parent?.id;
+	const isActiveGroup =
+		!!lastActiveLeaf?.parent?.id &&
+		memberIDs.includes(lastActiveLeaf.parent.id);
+	// The group colour: pane override first, else the parent space's colour
+	const spaceColor = spaceMeta?.color || undefined;
+	const groupColor = !isSidebar
+		? (paneColor !== undefined ? paneColor : spaceColor) || undefined
+		: undefined;
 	const hasMore =
 		!!linkedFolder && linkedFolder.files.length > linkedFolder.offset;
 	const title =
 		isSidebar || !group
 			? titleMap[type]
-			: customTitle || DEFAULT_GROUP_TITLE;
+			: customTitle || DEFAULT_SUB_GROUP_TITLE;
 	const shouldShowNewTabButton =
 		newTabButtonPlacement === NewTabButtonPlacement.GroupToolbar ||
 		newTabButtonPlacement === NewTabButtonPlacement.Both;
@@ -139,7 +222,7 @@ export const Group = (props: GroupProps) => {
 			console.error(e);
 		}
 	};
-	const onIconRender = group && !customIcon ? iconRenderFn : undefined;
+	const onIconRender = group ? iconRenderFn : undefined;
 
 	/* Commands */
 	/* Commands - Group control */
@@ -148,16 +231,14 @@ export const Group = (props: GroupProps) => {
 		const modifiedID = isSidebar ? type : group.id;
 		toggleCollapsedGroup(modifiedID, !isCollapsed);
 	};
-	const setHidden = (hidden: boolean) => {
-		if (isSidebar || !group) return;
-		toggleHiddenGroup(group.id, hidden, app);
-		workspace.trigger(EVENTS.UPDATE_TOGGLE);
-	};
-	const toggleHidden = () => {
-		setHidden(!isHidden);
-	};
-	const unhideGroup = () => {
-		setHidden(false);
+	// The first click shows the group or sub-group, the next ones fold it
+	const handleHeaderClick = () => {
+		if (isSidebar || !group || isShown) {
+			toggleCollapsed();
+			return;
+		}
+		activatePane(app, group);
+		if (isCollapsed) toggleCollapsed();
 	};
 	/* Commands - Title */
 	const startEditing = () => {
@@ -166,10 +247,10 @@ export const Group = (props: GroupProps) => {
 		setIsEditing(true);
 	};
 	const commitTitle = () => {
-		if (!group || !isEditing) return;
+		if (!effectiveID || !isEditing) return;
 		const trimmedTitle = ephemeralTitle.trim();
 		const finalTitle = trimmedTitle || undefined;
-		void saveGroupMetadata(group.id, { title: finalTitle });
+		void saveGroupMetadata(effectiveID, { title: finalTitle });
 		setIsEditing(false);
 	};
 	const cancelEditing = () => {
@@ -194,9 +275,14 @@ export const Group = (props: GroupProps) => {
 	const createLeafNewTabAndOpen = (e: MouseEvent) => {
 		e.stopPropagation();
 		if (!group) return;
-		const leaf = runWithCanSplit(() => workspace.getLeaf("split"));
-		moveTabToEnd(app, leaf.id, group);
-		workspace.setActiveLeaf(leaf, { focus: true });
+		const activeMember = spaceID
+			? spaceStore.getState().activePane[spaceID]
+			: undefined;
+		const targetGroup =
+			(activeMember && memberIDs.includes(activeMember)
+				? tabCacheStore.getState().groups.get(activeMember)?.group
+				: null) ?? group;
+		createNewTabInPane(app, targetGroup);
 	};
 	/* Commands - Linked group */
 	const unlinkGroup = () => {
@@ -209,24 +295,49 @@ export const Group = (props: GroupProps) => {
 		if (linkedFolder) void linkedFolder.openNextFiles(false);
 	};
 	/* Commands - Customization */
-	const setColor = (color: string) =>
-		group && void saveGroupMetadata(group.id, { color });
-	const resetColor = () =>
-		group && void saveGroupMetadata(group.id, { color: undefined });
-	const setIcon = (icon: string) =>
-		group && void saveGroupMetadata(group.id, { icon });
-	const resetIcon = () =>
-		group && void saveGroupMetadata(group.id, { icon: undefined });
+	/* Commands - Sub-groups (Vertical Tabs X) */
+	const toggleSplit = () => {
+		if (effectiveID) setSubGroupSplit(app, effectiveID, !isSplit);
+	};
+	const splitGroup = (direction: "vertical" | "horizontal") => {
+		if (!group || !spaceID) return;
+		const activeMember = spaceStore.getState().activePane[spaceID];
+		const sourcePaneId =
+			activeMember && memberIDs.includes(activeMember)
+				? activeMember
+				: group.id;
+		createSubGroup(app, spaceID, {
+			split: true,
+			direction,
+			source: sourcePaneId,
+		});
+	};
+	const openViewMenu = (e: MouseEvent) => {
+		e.stopPropagation();
+		if (!group) return;
+		const menu = createVTMenu("vt-group-view-menu");
+		const views: [string, string, GroupViewType][] = [
+			[t("defaultView"), "default-view", GroupViewType.Default],
+			[t("columnView"), "column-view", GroupViewType.ColumnView],
+		];
+		for (const [name, action, type] of views) {
+			menu.addItem((item) => {
+				item.setTitle(name)
+					.setChecked(viewType === type)
+					.onClick(() => setGroupViewType(group, type));
+				item.VTMenuAction = action;
+			});
+		}
+		applyMenuIcons(menu);
+		menu.showAtMouseEvent(e.nativeEvent);
+	};
 
 	/* Effects */
 	// Apply the color to the group container
 	useEffect(() => {
-		if (customColor) {
-			applyColor(group?.containerEl, customColor);
-		} else {
-			removeColor(group?.containerEl);
-		}
-	}, [customColor]);
+		// Clear the pane colour left by earlier versions
+		removeColor(group?.containerEl);
+	}, [group]);
 	// Sync title from bookmark on mount and when group changes
 	useEffect(() => {
 		if (!group) return;
@@ -248,14 +359,10 @@ export const Group = (props: GroupProps) => {
 		);
 		return () => window.clearTimeout(task);
 	});
-	// Manage the visibility of the group
+	// Keep the sidebar toggle buttons in place when panes show or hide
 	useEffect(() => {
-		// Automatically unhide the group if it's the only one in the root split (#175)
-		if (isSingleGroupInRoot) unhideGroup();
-		group?.containerEl.toggleClass("is-hidden", isHidden);
 		workspace.trigger(EVENTS.UPDATE_TOGGLE);
-		return () => group?.containerEl.removeClass("is-hidden");
-	}, [isHidden, isSingleGroupInRoot]);
+	}, [isShown]);
 	// Bind and track the events that used for syncing with Obsidian,
 	// when the states are changed outside of the component.
 	useEffect(() => {
@@ -280,7 +387,7 @@ export const Group = (props: GroupProps) => {
 	// Add mission control toggle button to group tab header
 	useEffect(() => {
 		if (!isSidebar && showMissionControlToggle) {
-			addMissionControlToggle(group);
+			addMissionControlToggle(app, group);
 		} else {
 			removeMissionControlToggle(group);
 		}
@@ -310,65 +417,104 @@ export const Group = (props: GroupProps) => {
 		// Customization
 		menu.addItem((item) => {
 			item.setSection("customization")
-				.setTitle(isHidden ? "Show" : "Hide")
-				.onClick(toggleHidden);
-			item.VTMenuAction = "hide";
-		});
-		menu.addItem((item) => {
-			item.setSection("customization")
-				.setTitle("Rename")
+				.setTitle(t("rename"))
 				.onClick(handleTitleEditToggle);
 			item.VTMenuAction = "rename";
 		});
-		menu.addItem((item) => {
-			item.setSection("customization").setTitle("Change color");
-			const submenu = item.setSubmenu();
-			addColorOptionsToMenu(submenu, setColor, resetColor);
-			item.VTMenuAction = "set-color";
-		});
-		menu.addItem((item) => {
-			item.setSection("customization")
-				.setTitle("Change icon")
-				.onClick(() => {
-					new IconSelectionModal(app, setIcon, resetIcon).open();
+		if (!isSidebar && effectiveID && spaceID) {
+			menu.addItem((item) => {
+				item.setSection("customization")
+					.setTitle(t("changeColor"))
+					.onClick(() =>
+						pickPaneColor(app, effectiveID, spaceColor)
+					);
+				item.VTMenuAction = "set-color";
+			});
+		}
+		// Sub-groups (Vertical Tabs X)
+		if (!isSidebar && group && spaceID) {
+			menu.addSeparator();
+			if (nested && canShowSplit) {
+				menu.addItem((item) => {
+					item.setSection("sub-groups")
+						.setIcon("lucide-columns-2")
+						.setTitle(t("showAsSplit"))
+						.setChecked(isSplit)
+						.onClick(toggleSplit);
 				});
-			item.VTMenuAction = "set-icon";
-		});
+			}
+			menu.addItem((item) => {
+				item.setSection("sub-groups")
+					.setIcon("lucide-list-plus")
+					.setTitle(t("newSubGroup"))
+					.onClick(() => createSubGroup(app, spaceID));
+			});
+			menu.addItem((item) => {
+				item.setSection("sub-groups")
+					.setIcon("lucide-separator-vertical")
+					.setTitle(t("splitRight"))
+					.onClick(() => splitGroup("vertical"));
+			});
+			menu.addItem((item) => {
+				item.setSection("sub-groups")
+					.setIcon("lucide-separator-horizontal")
+					.setTitle(t("splitDown"))
+					.onClick(() => splitGroup("horizontal"));
+			});
+			if (spaceSize > 1) {
+				menu.addItem((item) => {
+					item.setSection("sub-groups")
+						.setIcon("lucide-folder-output")
+						.setTitle(t("moveToOwnGroup"))
+						.onClick(() => {
+							if (effectiveID)
+								moveSubGroupToSpace(app, effectiveID, NEW_SPACE);
+						});
+				});
+			}
+			const otherSpaces = listSpaces(app).filter(
+				(space) => space.id !== spaceID
+			);
+			if (otherSpaces.length > 0) {
+				menu.addItem((item) => {
+					item.setSection("sub-groups")
+						.setIcon("lucide-folder-input")
+						.setTitle(t("moveIntoGroup"));
+					const submenu = item.setSubmenu();
+					otherSpaces.forEach((space) => {
+						submenu.addItem((subitem) => {
+							subitem
+								.setTitle(space.title)
+								.onClick(() => {
+									if (effectiveID)
+										moveSubGroupToSpace(
+											app,
+											effectiveID,
+											space.id
+										);
+								});
+						});
+					});
+				});
+			}
+		}
 		// Group view
 		menu.addSeparator();
 		menu.addItem((item) => {
 			item.setSection("group-view")
-				.setTitle("Default view")
+				.setTitle(t("defaultView"))
 				.setDisabled(viewType === GroupViewType.Default)
 				.onClick(() => setGroupViewType(group, GroupViewType.Default));
 			item.VTMenuAction = "default-view";
 		});
 		menu.addItem((item) => {
 			item.setSection("group-view")
-				.setTitle("Continuous view")
-				.setDisabled(viewType === GroupViewType.ContinuousView)
-				.onClick(() =>
-					setGroupViewType(group, GroupViewType.ContinuousView)
-				);
-			item.VTMenuAction = "continuous-view";
-		});
-		menu.addItem((item) => {
-			item.setSection("group-view")
-				.setTitle("Column view")
+				.setTitle(t("columnView"))
 				.setDisabled(viewType === GroupViewType.ColumnView)
 				.onClick(() =>
 					setGroupViewType(group, GroupViewType.ColumnView)
 				);
 			item.VTMenuAction = "column-view";
-		});
-		menu.addItem((item) => {
-			item.setSection("group-view")
-				.setTitle("Mission control view")
-				.setDisabled(viewType === GroupViewType.MissionControlView)
-				.onClick(() =>
-					setGroupViewType(group, GroupViewType.MissionControlView)
-				);
-			item.VTMenuAction = "mission-control-view";
 		});
 		// Tab control
 		menu.addSeparator();
@@ -394,7 +540,10 @@ export const Group = (props: GroupProps) => {
 		menu.addItem((item) => {
 			item.setSection("control")
 				.setTitle("Close all")
-				.onClick(() => group?.detach());
+				.onClick(() => {
+					const cachedGroups = tabCacheStore.getState().groups;
+					memberIDs.forEach((id) => cachedGroups.get(id)?.group?.detach());
+				});
 			item.VTMenuAction = "close-all";
 		});
 		// Wiki links
@@ -478,6 +627,7 @@ export const Group = (props: GroupProps) => {
 			item.VTMenuAction = "insert-as-embeds";
 		});
 
+		applyMenuIcons(menu);
 		if (group) workspace.trigger(EVENTS.ON_GROUP_MENU, menu, group);
 		return menu;
 	};
@@ -504,24 +654,41 @@ export const Group = (props: GroupProps) => {
 					<IconButton
 						icon="plus"
 						action="new-tab"
-						tooltip="New tab"
+						tooltip={t("newTab")}
 						onClick={createLeafNewTabAndOpen}
 					/>
 				)}
-			{!isSidebar && !isEditing && (
+			{!isSidebar && !isEditing && group && (
 				<IconButton
-					icon="pencil"
-					action="edit"
-					tooltip="Edit"
-					onClick={handleTitleEditToggle}
+					icon={VIEW_ICONS[viewType]}
+					action="group-view"
+					tooltip={t("groupView")}
+					isActive={viewType !== GroupViewType.Default}
+					onClick={openViewMenu}
 				/>
 			)}
-			{!isSidebar && (
+			{!isEditing && group && nested && !isSidebar && canShowSplit && (
 				<IconButton
-					icon={isHidden ? "eye" : "eye-off"}
-					action="toggle-hidden"
-					tooltip={isHidden ? "Show" : "Hide"}
-					onClick={toggleHidden}
+					icon="columns-2"
+					action="toggle-split"
+					tooltip={
+						isSplit
+							? t("shownAsSplitTooltip")
+							: t("shownAloneTooltip")
+					}
+					isActive={isSplit}
+					onClick={toggleSplit}
+				/>
+			)}
+			{!isSidebar && !isEditing && (
+				<IconButton
+					icon="more-vertical"
+					action="more-options"
+					tooltip={t("subgroupOptions")}
+					onClick={(e) => {
+						e.stopPropagation();
+						buildMenu().showAtMouseEvent(e.nativeEvent);
+					}}
 				/>
 			)}
 		</Fragment>
@@ -535,22 +702,24 @@ export const Group = (props: GroupProps) => {
 			isLinkedGroup={!!linkedFolder}
 			title={isEditing ? titleEditor : title}
 			isRenaming={isEditing}
-			onClick={toggleCollapsed}
+			onClick={handleHeaderClick}
 			onContextMenu={(e) => buildMenu().showAtMouseEvent(e.nativeEvent)}
 			dataType={type}
 			toolbar={toolbar}
-			icon={customIcon ?? "right-triangle"}
+			icon="right-triangle"
+			color={groupColor}
 			iconRevision={activeFileTick}
 			onIconRender={onIconRender}
-			isCollapsed={isCollapsed && !isSingleGroupInView} // Single group should not be collapsed
+			isCollapsed={isCollapsed && !isSingleGroupInView && !headless} // Single group should not be collapsed
 			isSidebar={isSidebar}
-			isSingleGroup={isSingleGroupInView}
+			isSingleGroup={isSingleGroupInView || !!headless}
 			isActiveGroup={isActiveGroup}
 			classNames={{
-				"is-hidden-group": isHidden,
 				"is-active-group": isActiveGroup,
+				"is-sub-group": !!nested,
+				"is-shown-pane": isShown && !isSidebar,
+				"is-split-pane": isSplit && !!nested,
 			}}
-			color={customColor}
 		>
 			{!!linkedFolder && (
 				<LinkedGroupButton
@@ -559,7 +728,7 @@ export const Group = (props: GroupProps) => {
 					onClick={unlinkGroup}
 				/>
 			)}
-			{children && children(isSingleGroupInView, viewType)}
+			{children && children(isSingleGroupInView || !!headless, viewType)}
 			{hasMore && (
 				<LinkedGroupButton
 					title="Load more"

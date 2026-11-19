@@ -4,8 +4,9 @@ import { Menu, Platform } from "obsidian";
 import { tabCacheStore } from "src/stores/TabCacheStore";
 import { sortStrategies } from "src/services/SortTabs";
 import { useViewState } from "src/models/ViewState";
-import { EVENTS } from "src/constants/Events";
-import { REFRESH_TIMEOUT_LONG } from "src/constants/Timeouts";
+import { RECENT_FILES_SPACE, spaceStore } from "src/stores/SpaceStore";
+import { openRecentFilesSpace } from "src/services/SpaceActions";
+import { t } from "src/i18n";
 
 interface NavigationHeaderProps {
 	container: HTMLElement | null;
@@ -16,46 +17,22 @@ export const NavigationHeader = (props: NavigationHeaderProps) => {
 	const app = plugin.app;
 	const { hasOnlyOneGroup } = tabCacheStore.getActions();
 	const { setSettings } = useSettings();
-	const showActiveTabs = useSettings.use.showActiveTabs();
+	const autoHideHorizontalTabs = useSettings.use.autoHideHorizontalTabs();
 	const hideSidebars = useSettings.use.hideSidebars();
-	const zenMode = useSettings.use.zenMode();
-	const toggleZenMode = useSettings.use.toggleZenMode();
-	const useTabEditing = useSettings.use.useTabEditing();
 	const allowWorkspaceSplit = useSettings.use.allowWorkspaceSplitOnPhone();
 	const sortStrategy = tabCacheStore((state) => state.sortStrategy);
 	const { setSortStrategy } = tabCacheStore.getActions();
-	const { lockFocus, setAllCollapsed, setAllExpanded, scorllToActiveTab } =
-		useViewState();
+	const { setAllCollapsed, setAllExpanded } = useViewState();
 	const globalCollapseState = useViewState(
 		(state) => state.globalCollapseState
 	);
-	const { uncollapseActiveGroup, setIsEditingTabs } = useViewState();
 	const isSingleGroup = hasOnlyOneGroup() && hideSidebars;
-	const isEditingTabs = useViewState((state) => state.isEditingTabs);
+	const activeSpace = spaceStore((state) => state.activeSpace);
 
 	const toggleTabVisibility = () =>
-		setSettings({ showActiveTabs: !showActiveTabs });
+		setSettings({ autoHideHorizontalTabs: !autoHideHorizontalTabs });
 	const toggleSidebarVisibility = () =>
 		setSettings({ hideSidebars: !hideSidebars });
-
-	const toggleZenModeAndLockFocus = () => {
-		toggleZenMode();
-		lockFocus(plugin);
-		const workspace = app.workspace;
-		workspace.trigger(EVENTS.UPDATE_TOGGLE);
-	};
-
-	const toggleEditingTabs = () => {
-		setIsEditingTabs(app, !isEditingTabs);
-		props.container?.toggleClass("editing-tabs", !isEditingTabs);
-	};
-
-	const revealActiveTab = () => {
-		uncollapseActiveGroup(app);
-		window.setTimeout(() => {
-			scorllToActiveTab();
-		}, REFRESH_TIMEOUT_LONG);
-	};
 
 	const toggleAllowWorkspaceSplit = () => {
 		setSettings({ allowWorkspaceSplitOnPhone: !allowWorkspaceSplit });
@@ -63,48 +40,48 @@ export const NavigationHeader = (props: NavigationHeaderProps) => {
 
 	const sortMenu = new Menu();
 	sortMenu.addItem((item) => {
-		item.setTitle("Disable").onClick(() => setSortStrategy(null));
+		item.setTitle(t("sortNone")).onClick(() => setSortStrategy(null));
 	});
 	sortMenu.addItem((item) => {
-		item.setTitle("Title name (A to Z)")
+		item.setTitle(t("sortTitleAZ"))
 			.onClick(() => setSortStrategy(sortStrategies.titleAToZ))
 			.setChecked(sortStrategy === sortStrategies.titleAToZ);
 	});
 	sortMenu.addItem((item) => {
-		item.setTitle("Title name (Z to A)")
+		item.setTitle(t("sortTitleZA"))
 			.onClick(() => setSortStrategy(sortStrategies.titleZToA))
 			.setChecked(sortStrategy === sortStrategies.titleZToA);
 	});
 	sortMenu.addSeparator();
 	sortMenu.addItem((item) => {
-		item.setTitle("Pinned at top")
+		item.setTitle(t("sortPinnedTop"))
 			.onClick(() => setSortStrategy(sortStrategies.pinnedAtTop))
 			.setChecked(sortStrategy === sortStrategies.pinnedAtTop);
 	});
 	sortMenu.addItem((item) => {
-		item.setTitle("Pinned at bottom")
+		item.setTitle(t("sortPinnedBottom"))
 			.onClick(() => setSortStrategy(sortStrategies.pinnedAtBottom))
 			.setChecked(sortStrategy === sortStrategies.pinnedAtBottom);
 	});
 	sortMenu.addSeparator();
 	sortMenu.addItem((item) => {
-		item.setTitle("Recent on top")
+		item.setTitle(t("sortRecentTop"))
 			.onClick(() => setSortStrategy(sortStrategies.recentOnTop))
 			.setChecked(sortStrategy === sortStrategies.recentOnTop);
 	});
 	sortMenu.addItem((item) => {
-		item.setTitle("Recent on bottom")
+		item.setTitle(t("sortRecentBottom"))
 			.onClick(() => setSortStrategy(sortStrategies.recentOnBottom))
 			.setChecked(sortStrategy === sortStrategies.recentOnBottom);
 	});
 	sortMenu.addSeparator();
 	sortMenu.addItem((item) => {
-		item.setTitle("Oldest on top")
+		item.setTitle(t("sortOldestTop"))
 			.onClick(() => setSortStrategy(sortStrategies.oldestOnTop))
 			.setChecked(sortStrategy === sortStrategies.oldestOnTop);
 	});
 	sortMenu.addItem((item) => {
-		item.setTitle("Oldest on bottom")
+		item.setTitle(t("sortOldestBottom"))
 			.onClick(() => setSortStrategy(sortStrategies.oldestOnBottom))
 			.setChecked(sortStrategy === sortStrategies.oldestOnBottom);
 	});
@@ -115,15 +92,15 @@ export const NavigationHeader = (props: NavigationHeaderProps) => {
 				<IconButton
 					icon="app-window"
 					action="toggle-tab"
-					tooltip="Show active tabs only"
+					tooltip={t("toggleTabTooltip")}
 					onClick={toggleTabVisibility}
-					isActive={showActiveTabs}
+					isActive={autoHideHorizontalTabs}
 					isNavAction={true}
 				/>
 				<IconButton
 					icon="panel-left"
 					action="toggle-sidebar"
-					tooltip="Hide sidebars"
+					tooltip={t("toggleSidebarTooltip")}
 					onClick={toggleSidebarVisibility}
 					isActive={hideSidebars}
 					isNavAction={true}
@@ -131,25 +108,17 @@ export const NavigationHeader = (props: NavigationHeaderProps) => {
 				<IconButton
 					icon="arrow-up-narrow-wide"
 					action="sort-tabs"
-					tooltip="Sort tabs"
+					tooltip={t("sortTabsTooltip")}
 					onClick={(e) => sortMenu.showAtMouseEvent(e.nativeEvent)}
 					isActive={sortStrategy !== null}
 					isNavAction={true}
 				/>
 				<IconButton
-					icon="focus"
-					action="zen-mode"
-					tooltip="Zen mode"
-					onClick={toggleZenModeAndLockFocus}
-					isActive={zenMode}
-					isNavAction={true}
-				/>
-				<IconButton
-					icon="crosshair"
-					action="reveal-tab"
-					tooltip="Reveal active tab"
-					disabled={isSingleGroup}
-					onClick={revealActiveTab}
+					icon="history"
+					action="recent-files"
+					tooltip={t("recentFiles")}
+					onClick={() => void openRecentFilesSpace(app)}
+					isActive={activeSpace === RECENT_FILES_SPACE}
 					isNavAction={true}
 				/>
 				<IconButton
@@ -160,7 +129,9 @@ export const NavigationHeader = (props: NavigationHeaderProps) => {
 					}
 					action="global-collapse"
 					tooltip={
-						globalCollapseState ? "Expand all" : "Collapse all"
+						globalCollapseState
+							? t("expandAllTooltip")
+							: t("collapseAllTooltip")
 					}
 					disabled={isSingleGroup}
 					onClick={() =>
@@ -170,24 +141,14 @@ export const NavigationHeader = (props: NavigationHeaderProps) => {
 					}
 					isNavAction={true}
 				/>
-				{Platform.isMobile && useTabEditing && (
-					<IconButton
-						icon="copy-check"
-						action="editing-tabs"
-						tooltip="Edit tabs"
-						onClick={toggleEditingTabs}
-						isActive={isEditingTabs}
-						isNavAction={true}
-					/>
-				)}
 				{Platform.isPhone && (
 					<IconButton
 						icon="layout-panel-left"
 						action="allow-workspace-split"
 						tooltip={
 							allowWorkspaceSplit
-								? "Disable workspace split"
-								: "Enable workspace split"
+								? t("disableWorkspaceSplitTooltip")
+								: t("enableWorkspaceSplitTooltip")
 						}
 						onClick={toggleAllowWorkspaceSplit}
 						isActive={allowWorkspaceSplit}

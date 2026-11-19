@@ -1,20 +1,18 @@
-import { setIcon, WorkspaceParent } from "obsidian";
-import {
-	GroupViewType,
-	identifyGroupViewType,
-	setGroupViewType,
-} from "src/models/VTGroupView";
+import { App, setIcon, setTooltip, WorkspaceParent } from "obsidian";
+import { t } from "src/i18n";
+import { toggleMissionControlOverview } from "src/events/QuickTabSwitcher";
 
-export function toggleMissionControlView(group: WorkspaceParent) {
-	const viewType = identifyGroupViewType(group);
-	if (viewType === GroupViewType.MissionControlView) {
-		setGroupViewType(group, GroupViewType.Default);
-	} else {
-		setGroupViewType(group, GroupViewType.MissionControlView);
-	}
-}
+// Vertical Tabs X: the note-header grid button opens the unified All Tabs
+// overlay; the old per-pane zoom grid view was removed in 1.8.0.
+const BUTTON_CLASS = "vt-mission-control-toggle-button";
+// Buttons made by this plugin instance; a button left behind by an earlier
+// instance (before a reload) still carries that instance's click handler.
+const ownButtons = new WeakSet<Element>();
 
-export function addMissionControlToggle(group: WorkspaceParent | null) {
+export function addMissionControlToggle(
+	app: App,
+	group: WorkspaceParent | null
+) {
 	if (!group || !group.tabHeaderContainerEl) return;
 
 	const spacer = group.tabHeaderContainerEl.querySelector(
@@ -22,28 +20,36 @@ export function addMissionControlToggle(group: WorkspaceParent | null) {
 	);
 	if (!spacer) return;
 
-	// Check if the toggle button already exists
 	const existingToggleBtn = group.tabHeaderContainerEl.querySelector(
-		".vt-mission-control-toggle-button"
+		`.${BUTTON_CLASS}`
 	);
-	if (existingToggleBtn) return;
+	if (existingToggleBtn && ownButtons.has(existingToggleBtn)) return;
+	existingToggleBtn?.remove();
 
-	// Add the toggle button after the spacer
 	const toggleBtn = group.tabHeaderContainerEl.createDiv({
-		cls: "workspace-tab-header-tab-list vt-mission-control-toggle-button",
+		cls: `workspace-tab-header-tab-list ${BUTTON_CLASS}`,
 	});
+	ownButtons.add(toggleBtn);
 	const icon = toggleBtn.createSpan({ cls: "clickable-icon" });
 	setIcon(icon, "layout-grid");
+	setTooltip(toggleBtn, t("missionControlView"));
 	spacer.after(toggleBtn);
 
-	// Add the handler
-	toggleBtn.addEventListener("click", () => toggleMissionControlView(group));
+	toggleBtn.addEventListener("click", () =>
+		toggleMissionControlOverview(app)
+	);
 }
 
 export function removeMissionControlToggle(group: WorkspaceParent | null) {
 	if (!group || !group.tabHeaderContainerEl) return;
 	const existingToggleBtn = group.tabHeaderContainerEl.querySelector(
-		".vt-mission-control-toggle-button"
+		`.${BUTTON_CLASS}`
 	);
 	existingToggleBtn?.remove();
+}
+
+export function removeAllMissionControlToggles() {
+	activeDocument
+		.querySelectorAll(`.${BUTTON_CLASS}`)
+		.forEach((el) => el.remove());
 }

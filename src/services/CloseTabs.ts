@@ -40,14 +40,30 @@ export function safeDetach(leaf: WorkspaceLeaf) {
 	}
 }
 
+import { t } from "src/i18n";
+
 export enum TabClosingBehavior {
+	ActiveTop = "active-top",
 	ActiveLeft = "active-left",
 	ActiveRight = "active-right",
 	ActiveRecent = "active-recent",
 }
 
 export const TabClosingBehaviorOptions: Record<string, string> = {
+	[TabClosingBehavior.ActiveTop]: "Topmost tab in sub-group (recommended)",
 	[TabClosingBehavior.ActiveLeft]: "The tab on the left",
 	[TabClosingBehavior.ActiveRight]: "The tab on the right",
 	[TabClosingBehavior.ActiveRecent]: "The most recently active tab",
 };
+
+export function getLocalizedTabClosingBehaviorOptions(): Record<
+	string,
+	string
+> {
+	return {
+		[TabClosingBehavior.ActiveTop]: t("closeBehaviorTop"),
+		[TabClosingBehavior.ActiveLeft]: t("closeBehaviorLeft"),
+		[TabClosingBehavior.ActiveRight]: t("closeBehaviorRight"),
+		[TabClosingBehavior.ActiveRecent]: t("closeBehaviorRecent"),
+	};
+}

@@ -11,55 +11,24 @@ import {
 	useState,
 } from "react";
 import { usePlugin, useSettings } from "src/models/PluginContext";
-import {
-	Menu,
-	MenuItem,
-	Platform,
-	TFile,
-	ViewState,
-	WorkspaceLeaf,
-} from "obsidian";
+import { Menu, Platform, WorkspaceLeaf } from "obsidian";
 import { WebviewerView } from "obsidian-typings";
-import {
-	closeOthersInGroup,
-	closeTabsToBottomInGroup,
-	closeTabsToTopInGroup,
-} from "src/services/CloseTabs";
 import { GroupCacheEntry, tabCacheStore } from "src/stores/TabCacheStore";
 import { useViewState, VIEW_CUE_PREV } from "src/models/ViewState";
 import { useTabSelection } from "src/stores/TabSelectionStore";
 import { deduplicateTitle } from "src/services/DeduplicateTitle";
-import {
-	createBookmarkForLeaf,
-	createBookmarkForLeafHistory,
-} from "src/models/VTBookmark";
-import {
-	isDeferredLeaf,
-	loadDeferredLeaf,
-} from "src/services/LoadDeferredLeaf";
 import { useTouchSensor } from "src/services/TouchSeneor";
 import { useFaviconObserver } from "src/hooks/useFaviconObserver";
 import { zoomIn, zoomOut, resetZoom } from "src/services/TabZoom";
 import { makeLeafNonEphemeral } from "src/services/EphemeralTabs";
-import { HistoryBrowserModal } from "src/views/HistoryBrowserModal";
 import { getOpenFileOfLeaf } from "src/services/GetTabs";
-import {
-	GroupViewType,
-	identifyGroupViewType,
-	setGroupViewType,
-} from "src/models/VTGroupView";
-import { REFRESH_TIMEOUT } from "src/constants/Timeouts";
+import { GroupViewType, setGroupViewType } from "src/models/VTGroupView";
 import { byPinned } from "src/services/SortTabs";
 import { cloneNavButtons } from "src/services/NavButtons";
 import {
 	addExtraHeaderButtons,
 	removeExtraHeaderButtons,
 } from "src/services/ExtraHeaderButtons";
-import {
-	addPinnedIndicator,
-	addCloseIndicator,
-	removeTabControlButtons,
-} from "src/services/TabControlButtons";
 import { onDragFile, onDragLeaf } from "src/services/PowerDrag";
 import {
 	getEmbedLinkFromLeaf,
@@ -68,20 +37,20 @@ import {
 import { insertToEditor } from "src/services/InsertText";
 import { GroupType } from "src/models/VTWorkspace";
 import { moveTabToEnd, moveTabToNewGroup } from "src/services/MoveTab";
-import { GroupNameModal } from "src/views/GroupNameModal";
-import { IconSelectionModal } from "src/views/IconSelectionModal";
+import { showLeaf } from "src/stores/SpaceStore";
 import {
-	addColorOptionsToMenu,
-	applyColor,
-	applyIcon,
-	removeColor,
-	removeIcon,
-} from "src/services/Customization";
+	attachSubmenu,
+	captureFileMenu,
+	captureTabMenu,
+	showFileMenu,
+	showTabMenu,
+} from "src/services/NativeMenus";
+import { GroupNameModal } from "src/views/GroupNameModal";
 import { getGroupTitle, setGroupTitle } from "src/services/Customization";
 import { EVENTS } from "src/constants/Events";
-import { createVTMenu } from "src/services/Menu";
-import { runWithCanSplit } from "src/services/PlatformCanSplit";
+import { applyMenuIcons, createVTMenu } from "src/services/Menu";
 import { eventBindingService } from "src/stores/EventBindingService";
+import { t } from "src/i18n";
 
 interface TabProps {
 	leaf: WorkspaceLeaf;
@@ -101,10 +70,8 @@ export const Tab = memo(function Tab(props: TabProps) {
 	const { leaf, index, isLast, isSingleGroup, viewType } = props;
 
 	/* Actions (for mutating the shared store) */
-	const { refresh, sort, saveTabMetadata } = tabCacheStore.getActions();
+	const { sort, saveTabMetadata } = tabCacheStore.getActions();
 	const {
-		lockFocusOnLeaf,
-		toggleHiddenGroup,
 		hookLatestActiveTab,
 		mapViewCueIndex,
 		registerViewCueTab,
@@ -113,12 +80,8 @@ export const Tab = memo(function Tab(props: TabProps) {
 
 	/* Relevant settings */
 	const enableTabZoom = useSettings((state) => state.enableTabZoom);
-	const alwaysOpenInNewTab = useSettings((state) => state.alwaysOpenInNewTab);
 	const autoHideHorizontalTabs = useSettings(
 		(state) => state.autoHideHorizontalTabs,
-	);
-	const showMissionControlToggle = useSettings(
-		(state) => state.showMissionControlToggle,
 	);
 	const isEditingTabs = useViewState((state) => state.isEditingTabs);
 	const sortStrategy = tabCacheStore((state) => state.sortStrategy);
@@ -138,9 +101,9 @@ export const Tab = memo(function Tab(props: TabProps) {
 	const ref = useRef<HTMLDivElement>(null);
 
 	/* Store states (managed by zustand, shared by components) */
-	const customColor = tabCacheStore((s) => s.tabMetadata.get(leaf.id)?.color);
-	const customIcon = tabCacheStore((s) => s.tabMetadata.get(leaf.id)?.icon);
-	const customTitle = tabCacheStore((s) => s.tabMetadata.get(leaf.id)?.title);
+	const rawCustomTitle = tabCacheStore(
+		(s) => s.tabMetadata.get(leaf.id)?.title
+	);
 	const lastActiveLeaf = useViewState((state) => state.latestActiveLeaf);
 	const hasAltKeyPressed = useViewState((state) => state.hasAltKeyPressed);
 	const {
@@ -157,6 +120,15 @@ export const Tab = memo(function Tab(props: TabProps) {
 	const activeFileTick = useViewState((state) => state.activeFileTick);
 
 	/* Derived states */
+	void activeFileTick;
+	const openFileForTitle = getOpenFileOfLeaf(app, leaf);
+	const customTitle =
+		openFileForTitle &&
+		rawCustomTitle &&
+		/^untitled(\s+\d+)?$/i.test(rawCustomTitle.trim()) &&
+		openFileForTitle.basename.toLowerCase() !== "untitled"
+			? undefined
+			: rawCustomTitle;
 	const isActiveTab = lastActiveLeaf?.id === leaf.id;
 	const viewCueIndex = mapViewCueIndex(index, isLast);
 	const deduplicatedTitle = deduplicateTitle(app, leaf);
@@ -172,7 +144,7 @@ export const Tab = memo(function Tab(props: TabProps) {
 		}
 	};
 	// prettier-ignore
-	const onIconRender = !customIcon && !shouldShowHandle && !webviewIcon ? iconRenderFn : undefined;
+	const onIconRender = !shouldShowHandle && !webviewIcon ? iconRenderFn : undefined;
 
 	/* Commands */
 	/* Commands - Tab control */
@@ -197,19 +169,12 @@ export const Tab = memo(function Tab(props: TabProps) {
 		// Disable when editing tabs on mobile, preventing the sidebar from being closed
 		if (Platform.isMobile && isEditingTabs) return;
 		// Signal the changes to Obsidian
-		const focus = viewType !== GroupViewType.MissionControlView;
-		workspace.setActiveLeaf(leaf, { focus });
-		// Automatically unhide the group containing the tab
-		toggleHiddenGroup(leaf.parent.id, false, app);
-		// Lock the focus for Zen mode
-		lockFocusOnLeaf(app, leaf);
-		// Center the tab in the mission control view
+		// Also switches to the tab's group and shows its sub-group
+		showLeaf(app, leaf, true);
 		if (leaf.parent.isStacked) return; // Obsidian will handle the scrolling for stacked tabs
-		const positioning =
-			viewType === GroupViewType.MissionControlView ? "center" : "start";
 		leaf.containerEl?.scrollIntoView({
 			behavior: "smooth",
-			block: positioning,
+			block: "start",
 			inline: "center",
 		});
 	};
@@ -239,13 +204,6 @@ export const Tab = memo(function Tab(props: TabProps) {
 			}
 		}
 	};
-	// Double clicking a tab makes it non-ephemeral and exits the mission control view
-	const makeLeafNonEphemeralAndExitMissionControl = () => {
-		makeLeafNonEphemeral(leaf);
-		if (viewType === GroupViewType.MissionControlView) {
-			setGroupViewType(leaf.parent, GroupViewType.Default);
-		}
-	};
 	// Update and remember the ephemeral state
 	const setEphemeralState = (isEphemeral: boolean) => {
 		if (!isEphemeral) rememberNonephemeralTab(app, leaf.id);
@@ -271,66 +229,7 @@ export const Tab = memo(function Tab(props: TabProps) {
 		if (sortStrategy?.compareFn === byPinned) sort();
 	};
 	// Convenience wrappers
-	const togglePinned = () => setPinned(!isPinned);
 	const unPin = () => setPinned(false);
-
-	/* Commands - History */
-	const addHistoryBrowserToMenu = (leaf: WorkspaceLeaf, submenu: Menu) => {
-		const { backHistory, forwardHistory } = leaf.history;
-		const { length } = backHistory;
-		const reversedForwardHistory = forwardHistory.slice().reverse();
-		backHistory.forEach((state, index) => {
-			submenu.addItem((item) => {
-				item.setTitle(state.title).setChecked(false);
-				item.onClick(() => leaf.history.go(index - length));
-			});
-		});
-		submenu.addItem((item) => {
-			item.setTitle(deduplicateTitle(app, leaf)).setChecked(true);
-		});
-		reversedForwardHistory.forEach((state, index) => {
-			submenu.addItem((item) => {
-				item.setTitle(state.title).setChecked(false);
-				item.onClick(() => leaf.history.go(index + 1));
-			});
-		});
-	};
-	const openHistoryInNewGroup = async () => {
-		// Make a copy of the current tab in a new group
-		const duplicatedLeaf = await runWithCanSplit(() =>
-			workspace.duplicateLeaf(leaf, "split")
-		);
-		// Force it to be loaded
-		await loadDeferredLeaf(duplicatedLeaf);
-		// Reset the new tab's history
-		duplicatedLeaf.history.backHistory = [];
-		duplicatedLeaf.history.forwardHistory = [];
-		// And open the tabs contained in the group
-		const group = duplicatedLeaf.parent;
-		const { backHistory, forwardHistory } = leaf.history;
-		let index = 0;
-		for (const state of backHistory) {
-			const leaf = workspace.createLeafInParent(group, index);
-			await leaf.setViewState(state.state as ViewState);
-			await loadDeferredLeaf(leaf);
-			leaf.setEphemeralState(state.eState);
-			index += 1;
-		}
-		index += 1; // Skip the current tab
-		for (const state of forwardHistory) {
-			const leaf = workspace.createLeafInParent(group, index);
-			await leaf.setViewState(state.state as ViewState);
-			await loadDeferredLeaf(leaf);
-			leaf.setEphemeralState(state.eState);
-			index += 1;
-		}
-		// Set the group title
-		const historyTitle = deduplicateTitle(app, leaf);
-		void setGroupTitle(group.id, `History: ${historyTitle}`);
-		// Activate the new tab and lock the focus
-		workspace.setActiveLeaf(duplicatedLeaf, { focus: true });
-		lockFocusOnLeaf(app, duplicatedLeaf);
-	};
 
 	/* Commands - Zoom */
 	const addZoomOptionsToMenu = (
@@ -361,12 +260,6 @@ export const Tab = memo(function Tab(props: TabProps) {
 			item.setTitle("Reset zoom").onClick(_ResetZoom);
 			item.VTMenuAction = "reset-zoom";
 		});
-	};
-
-	/* Commands - Webview */
-	const saveAsMarkdown = async (view: WebviewerView) => {
-		const file = (await view.saveAsMarkdown()) as TFile | null;
-		if (file) await workspace.getLeaf("tab").openFile(file);
 	};
 
 	/* Commands - Drag */
@@ -446,201 +339,39 @@ export const Tab = memo(function Tab(props: TabProps) {
 		}
 	};
 
-	/* Commands - Customization */
-	const setColor = (color: string) =>
-		void saveTabMetadata(leaf.id, { color });
-	const resetColor = () =>
-		void saveTabMetadata(leaf.id, { color: undefined });
-	const setIcon = (icon: string) => void saveTabMetadata(leaf.id, { icon });
-	const resetIcon = () => void saveTabMetadata(leaf.id, { icon: undefined });
-
 	/* Menu */
-	const buildMenu = (includeGroupViewControls = true) => {
-		if (hasAnySelectedTabs) return; // TODO: multi-select menu
-		/* Menu */
-		const menu = createVTMenu("vt-tab-menu");
-		// Bookmark
-		// TODO: Add customizable title support for bookmarks
-		menu.addItem((item) => {
-			item.setSection("bookmark")
-				.setTitle("Bookmark")
-				.onClick(() => createBookmarkForLeaf(app, leaf, title));
-			item.VTMenuAction = "bookmark";
-		});
-		menu.addItem((item) => {
-			item.setSection("bookmark")
-				.setTitle("Bookmark and close")
-				.onClick(async () => {
-					await createBookmarkForLeaf(app, leaf, title);
-					leaf.detach();
-				});
-			item.VTMenuAction = "bookmark-and-close";
-		});
-		// Show group view options when there's a single group with visible tabs
-		// and group view controls are enabled
-		if (isSingleGroup && viewType && includeGroupViewControls) {
-			menu.addSeparator();
-			menu.addItem((item) => {
-				item.setSection("group-view")
-					.setTitle("Default view")
-					.setDisabled(viewType === GroupViewType.Default)
-					.onClick(() =>
-						setGroupViewType(leaf.parent, GroupViewType.Default)
-					);
-				item.VTMenuAction = "default-view";
-			});
-			menu.addItem((item) => {
-				item.setSection("group-view")
-					.setTitle("Continuous view")
-					.setDisabled(viewType === GroupViewType.ContinuousView)
-					.onClick(() =>
-						setGroupViewType(
-							leaf.parent,
-							GroupViewType.ContinuousView
-						)
-					);
-				item.VTMenuAction = "continuous-view";
-			});
-			menu.addItem((item) => {
-				item.setSection("group-view")
-					.setTitle("Column view")
-					.setDisabled(viewType === GroupViewType.ColumnView)
-					.onClick(() =>
-						setGroupViewType(leaf.parent, GroupViewType.ColumnView)
-					);
-				item.VTMenuAction = "column-view";
-			});
-			menu.addItem((item) => {
-				item.setSection("group-view")
-					.setTitle("Mission control view")
-					.setDisabled(viewType === GroupViewType.MissionControlView)
-					.onClick(() =>
-						setGroupViewType(
-							leaf.parent,
-							GroupViewType.MissionControlView
-						)
-					);
-				item.VTMenuAction = "mission-control-view";
-			});
-		}
-		// Tab control
-		menu.addSeparator();
-		menu.addItem((item) => {
-			item.setSection("close")
-				.setTitle("Close")
-				.setDisabled(isPinned)
-				.onClick(() => leaf.detach());
-			item.VTMenuAction = "close";
-		});
-		menu.addItem((item) => {
-			item.setSection("close")
-				.setTitle("Close others")
-				.onClick(() => {
-					closeOthersInGroup(app, leaf);
-					makeLeafNonEphemeral(leaf);
-				});
-			item.VTMenuAction = "close-others";
-		});
-		menu.addItem((item) => {
-			item.setSection("close")
-				.setTitle("Close tabs to the top")
-				.onClick(() => closeTabsToTopInGroup(app, leaf));
-			item.VTMenuAction = "close-tabs-to-top";
-		});
-		menu.addItem((item) => {
-			item.setSection("close")
-				.setTitle("Close tabs to the bottom")
-				.onClick(() => closeTabsToBottomInGroup(app, leaf));
-			item.VTMenuAction = "close-tabs-to-bottom";
-		});
-		menu.addItem((item) => {
-			item.setSection("close")
-				.setTitle("Close all")
-				.setDisabled(isPinned)
-				.onClick(() => leaf.parent.detach());
-			item.VTMenuAction = "close-all";
-		});
-		// Pinning
-		menu.addSeparator();
-		menu.addItem((item) => {
-			item.setSection("pin")
-				.setTitle(isPinned ? "Unpin" : "Pin")
-				.onClick(togglePinned);
-			item.VTMenuAction = "pin";
-		});
-		// Customization
-		menu.addSeparator();
-		menu.addItem((item) => {
-			item.setSection("customization")
-				.setTitle("Rename")
-				.onClick(handleTitleEditToggle);
-			item.VTMenuAction = "rename";
-		});
-		menu.addItem((item) => {
-			item.setSection("customization").setTitle("Change color");
-			const submenu = item.setSubmenu();
-			addColorOptionsToMenu(submenu, setColor, resetColor);
-			item.VTMenuAction = "set-color";
-		});
-		menu.addItem((item) => {
-			item.setSection("customization")
-				.setTitle("Change icon")
-				.onClick(() => {
-					new IconSelectionModal(app, setIcon, resetIcon).open();
-				});
-			item.VTMenuAction = "set-icon";
-		});
-		// Workspace control
-		menu.addSeparator();
-		menu.addItem((item) => {
-			item.setSection("leaf")
-				.setTitle("Move to new window")
-				.onClick(async () => {
-					await workspace.duplicateLeaf(leaf, "window");
-					leaf.detach();
-				});
-			item.VTMenuAction = "move-to-new-window";
-		});
-		menu.addItem((item) => {
-			item.setSection("leaf")
-				.setTitle("Split right")
-				.onClick(
-					() =>
-						void runWithCanSplit(() =>
-							workspace.duplicateLeaf(leaf, "split", "vertical")
-						)
-				);
-			item.VTMenuAction = "split-right";
-		});
-		menu.addItem((item) => {
-			item.setSection("leaf")
-				.setTitle("Split down")
-				.onClick(
-					() =>
-						void runWithCanSplit(() =>
-							workspace.duplicateLeaf(leaf, "split", "horizontal")
-						)
-				);
-			item.VTMenuAction = "split-down";
-		});
-		menu.addItem((item) => {
-			item.setSection("leaf")
-				.setTitle("Open in new window")
-				.onClick(() => {
-					void workspace.duplicateLeaf(leaf, "window");
-				});
-			item.VTMenuAction = "open-in-new-window";
-		});
+	// Vertical Tabs X: what only this plugin offers for a tab. Everything
+	// Obsidian already offers stays in Obsidian's own menus (see buildMenu).
+	const addPluginItems = (menu: Menu, includeGroupViewControls: boolean) => {
+		menu.isVTMenu = true;
+		// Move
 		if (Platform.isDesktop) {
 			menu.addItem((item) => {
-				item.setSection("leaf").setTitle("Move this tab to...");
+				item.setSection("move").setTitle("Move to group");
 				const submenu = item.setSubmenu();
+				submenu.isVTMenu = true;
 				addMoveOptionsToMenu(submenu);
 				item.VTMenuAction = "move-tab";
 			});
 		} else {
-			menu.addSeparator();
 			addMoveOptionsToMenu(menu);
+		}
+		// The views of the pane, when the pane has no header of its own
+		if (isSingleGroup && viewType && includeGroupViewControls) {
+			menu.addSeparator();
+			const views: [string, string, GroupViewType][] = [
+				[t("defaultView"), "default-view", GroupViewType.Default],
+				[t("columnView"), "column-view", GroupViewType.ColumnView],
+			];
+			for (const [name, action, type] of views) {
+				menu.addItem((item) => {
+					item.setSection("group-view")
+						.setTitle(name)
+						.setDisabled(viewType === type)
+						.onClick(() => setGroupViewType(leaf.parent, type));
+					item.VTMenuAction = action;
+				});
+			}
 		}
 		// Wiki links
 		menu.addSeparator();
@@ -682,91 +413,14 @@ export const Tab = memo(function Tab(props: TabProps) {
 				});
 			item.VTMenuAction = "insert-as-embed";
 		});
-		// If the tab is navigatable, show history options
-		if (leaf.view.navigation && !alwaysOpenInNewTab) {
-			const historyLength =
-				leaf.history.backHistory.length +
-				leaf.history.forwardHistory.length;
-			menu.addSeparator();
-			menu.addItem((item) => {
-				item.setSection("history")
-					.setTitle(`Back`)
-					.setDisabled(leaf.history.backHistory.length === 0)
-					.onClick(() => leaf.history.back());
-				item.VTMenuAction = "back";
-			});
-			menu.addItem((item) => {
-				item.setSection("history")
-					.setTitle("Forward")
-					.setDisabled(leaf.history.forwardHistory.length === 0)
-					.onClick(() => leaf.history.forward());
-				item.VTMenuAction = "forward";
-			});
-			menu.addItem((item) => {
-				item.setSection("history").setTitle("Browse history");
-				if (Platform.isDesktop) {
-					// On desktop, we show tab history in a submenu
-					const submenu = item.setSubmenu();
-					addHistoryBrowserToMenu(leaf, submenu);
-				} else {
-					// On mobile, we show it as a modal (submenus are not supported)
-					item.setDisabled(historyLength === 0);
-					item.onClick(() =>
-						new HistoryBrowserModal(app, leaf).open()
-					);
-				}
-				item.VTMenuAction = "browse-history";
-			});
-			menu.addItem((item) => {
-				item.setSection("history")
-					.setTitle("Bookmark history")
-					.setDisabled(historyLength === 0)
-					.onClick(() => createBookmarkForLeafHistory(app, leaf));
-				item.VTMenuAction = "bookmark-history";
-			});
-			menu.addItem((item) => {
-				item.setSection("history")
-					.setTitle("Open history in new group")
-					.setDisabled(historyLength === 0)
-					.onClick(openHistoryInNewGroup);
-				item.VTMenuAction = "open-history-in-new-group";
-			});
-			menu.addItem((item) => {
-				item.setSection("history")
-					.setTitle("Clear history")
-					.setDisabled(historyLength === 0)
-					.onClick(() => {
-						leaf.history.backHistory = [];
-						leaf.history.forwardHistory = [];
-						window.setTimeout(() => refresh(app), REFRESH_TIMEOUT);
-					});
-				item.VTMenuAction = "clear-history";
-			});
-		}
-		// Placeholder for deferred (inactive) tabs
-		if (isDeferredLeaf(leaf) && !alwaysOpenInNewTab) {
-			menu.addSeparator();
-			menu.addItem((item) => {
-				item.setSection("history")
-					.setTitle("(Inactive)")
-					.setDisabled(true);
-				item.VTMenuAction = "inactive";
-			});
-			menu.addItem((item) => {
-				item.setSection("history")
-					.setTitle("Load history")
-					.onClick(async () => await loadDeferredLeaf(leaf));
-				item.VTMenuAction = "load-history";
-			});
-		}
 		// Per-tab zoom
 		if (enableTabZoom) {
 			menu.addSeparator();
 			if (Platform.isDesktop) {
-				// On desktop, we show zoom options in a submenu
 				menu.addItem((item) => {
 					item.setSection("zoom").setTitle("Zoom");
 					const submenu = item.setSubmenu();
+					submenu.isVTMenu = true;
 					if (isWebViewer) {
 						const view = leaf.view as WebviewerView;
 						addZoomOptionsToMenu(view, submenu);
@@ -776,73 +430,100 @@ export const Tab = memo(function Tab(props: TabProps) {
 					item.VTMenuAction = "zoom";
 				});
 			} else {
-				// On mobile, we add them directly to the parent menu (submenus are not supported)
 				addZoomOptionsToMenu(leaf, menu);
 			}
 		}
-		// Show tab options
+		applyMenuIcons(menu);
+	};
+
+	// Vertical Tabs X: a tab has three menus, each under one parent item.
+	//  - File: the menu of the note in the file explorer, built by Obsidian.
+	//  - Tab: the menu of the horizontal tab, built by Obsidian. It is offered
+	//    only while the horizontal tabs are hidden, when it cannot be reached.
+	//  - Vertical Tabs: what only this plugin offers.
+	const buildMenu = (includeGroupViewControls = true) => {
+		if (hasAnySelectedTabs) return; // TODO: multi-select menu
+		const menu = createVTMenu("vt-tab-menu");
+		const openFile = getOpenFileOfLeaf(app, leaf);
 		if (Platform.isDesktop) {
-			menu.addSeparator();
+			const fileMenu = openFile ? captureFileMenu(app, openFile) : null;
+			const tabMenu = autoHideHorizontalTabs
+				? captureTabMenu(app, leaf)
+				: null;
+			if (fileMenu) {
+				menu.addItem((item) => {
+					item.setSection("parents")
+						.setTitle("File")
+						.setIcon("lucide-file");
+					attachSubmenu(item, fileMenu);
+					item.VTMenuAction = "file-menu";
+				});
+			}
+			if (tabMenu) {
+				menu.addItem((item) => {
+					item.setSection("parents")
+						.setTitle("Tab")
+						.setIcon("lucide-panel-top");
+					attachSubmenu(item, tabMenu);
+					item.VTMenuAction = "tab-menu";
+				});
+			}
 			menu.addItem((item) => {
-				item.setSection("more").setTitle("More options");
-				const submenu = item.setSubmenu();
-				if (isWebViewer) {
-					const webview = leaf.view as WebviewerView;
-					submenu.addItem((item) => {
-						item.setSection("webview")
-							.setTitle("Toggle reader mode")
-							.onClick(() => webview.toggleReaderMode());
-						item.VTMenuAction = "toggle-reader-mode";
-					});
-					submenu.addItem((item) => {
-						item.setSection("webview")
-							.setTitle("Save to vault")
-							.onClick(() => saveAsMarkdown(webview));
-						item.VTMenuAction = "save-to-vault";
-					});
-				} else {
-					// For non-webview tabs, we copy those provided by Obsidian
-					submenu.isVTMenu = true;
-					leaf.view.onPaneMenu(submenu, "more-options");
-					const excludedSections = ["open", "find", "pane"];
-					submenu.items = submenu.items.filter(
-						(item) =>
-							item instanceof MenuItem &&
-							(item.section === undefined ||
-								!excludedSections.includes(item.section))
-					);
-				}
-				item.VTMenuAction = "more-options";
+				item.setSection("parents")
+					.setTitle("Vertical Tabs")
+					.setIcon("vertical-tabs");
+				addPluginItems(item.setSubmenu(), includeGroupViewControls);
+				item.VTMenuAction = "plugin-menu";
 			});
+		} else {
+			// Phones have no submenus: a parent opens its menu when tapped
+			if (openFile) {
+				menu.addItem((item) => {
+					item.setSection("parents")
+						.setTitle("File")
+						.setIcon("lucide-file")
+						.onClick((event) => {
+							if (event instanceof MouseEvent)
+								window.setTimeout(() =>
+									showFileMenu(app, openFile, event)
+								);
+						});
+					item.VTMenuAction = "file-menu";
+				});
+			}
+			if (autoHideHorizontalTabs) {
+				menu.addItem((item) => {
+					item.setSection("parents")
+						.setTitle("Tab")
+						.setIcon("lucide-panel-top")
+						.onClick((event) => {
+							if (event instanceof MouseEvent)
+								window.setTimeout(() =>
+									showTabMenu(leaf, event)
+								);
+						});
+					item.VTMenuAction = "tab-menu";
+				});
+			}
+			menu.addSeparator();
+			addPluginItems(menu, includeGroupViewControls);
 		}
+		// Icons drawn by other plugins may have changed through the menu
+		menu.onHide(() =>
+			window.setTimeout(() => workspace.trigger(EVENTS.REFRESH_ICONS), 300)
+		);
 
 		workspace.trigger(EVENTS.ON_TAB_MENU, menu, leaf);
 		return menu;
 	};
 
 	/* Effects */
-	// Apply the color to the tab header and container
+	// Apply custom or deduplicated title to the native tab header inner title
 	useEffect(() => {
-		if (customColor) {
-			applyColor(leaf.tabHeaderEl, customColor);
-			applyColor(leaf.containerEl, customColor);
-		} else {
-			removeColor(leaf.tabHeaderEl);
-			removeColor(leaf.containerEl);
+		if (customTitle || volatileTitle || deduplicatedTitle.includes("/")) {
+			leaf.tabHeaderInnerTitleEl?.setText(displayTitle);
 		}
-	}, [customColor]);
-	// Apply the icon to the tab header inner icon
-	useEffect(() => {
-		if (customIcon) {
-			applyIcon(leaf.tabHeaderInnerIconEl, customIcon);
-		} else {
-			removeIcon(leaf.tabHeaderInnerIconEl, leaf.getIcon());
-		}
-	}, [customIcon]);
-	// Apply the title to the tab header inner title
-	useEffect(() => {
-		leaf.tabHeaderInnerTitleEl?.setText(displayTitle);
-	}, [displayTitle]);
+	}, [displayTitle, customTitle, volatileTitle, deduplicatedTitle]);
 	// Bind and track the events that used for syncing with Obsidian,
 	// when the states are changed outside of the component.
 	useEffect(() => {
@@ -909,26 +590,7 @@ export const Tab = memo(function Tab(props: TabProps) {
 	useEffect(() => {
 		if (autoHideHorizontalTabs) addExtraHeaderButtons(leaf, app, plugin);
 		else removeExtraHeaderButtons(leaf);
-	}, [leaf.id, leaf.view, autoHideHorizontalTabs, showMissionControlToggle]);
-	// Add pinned indicator and close indicator for mission control view
-	useEffect(() => {
-		addPinnedIndicator(leaf, isPinned, unPin);
-		addCloseIndicator(leaf, !isPinned, closeTab);
-		return () => removeTabControlButtons(leaf);
-	}, [isPinned, leaf, viewType]);
-	// Show the context menu in mission control view
-	useEffect(() => {
-		const showMenu = (e: MouseEvent) => {
-			const groupType = identifyGroupViewType(leaf.parent);
-			if (groupType === GroupViewType.MissionControlView) {
-				buildMenu(false)?.showAtMouseEvent(e);
-			}
-		};
-		leaf.containerEl.addEventListener("contextmenu", showMenu);
-		return () => {
-			leaf.containerEl.removeEventListener("contextmenu", showMenu);
-		};
-	}, [leaf.id, isPinned, title, isSingleGroup, viewType, alwaysOpenInNewTab, enableTabZoom]);
+	}, [leaf.id, leaf.view, autoHideHorizontalTabs]);
 
 	const { listeners } = useTouchSensor({
 		minDistance: 10,
@@ -1019,11 +681,21 @@ export const Tab = memo(function Tab(props: TabProps) {
 				isEphemeralTab={isEphemeral && !isPinned}
 				isPinned={isPinned}
 				isHighlighted={isActiveTab}
-				classNames={{ "is-selected": isSelected }}
+				classNames={{
+					"is-selected": isSelected,
+					"is-open-in-pane":
+						!!leaf.tabHeaderEl?.classList.contains("is-active"),
+				}}
+				dataPath={getOpenFileOfLeaf(app, leaf)?.path}
+				mirrorIcon={
+					shouldShowHandle
+						? undefined
+						: () => leaf.tabHeaderInnerIconEl
+				}
 				toolbar={toolbar}
 				onClick={activeOrCloseTab}
 				onAuxClick={midClickCloseTab}
-				onDoubleClick={makeLeafNonEphemeralAndExitMissionControl}
+				onDoubleClick={() => makeLeafNonEphemeral(leaf)}
 				onContextMenu={(e) =>
 					buildMenu()?.showAtMouseEvent(e.nativeEvent)
 				}
@@ -1031,14 +703,14 @@ export const Tab = memo(function Tab(props: TabProps) {
 				dataType={leaf.getViewState().type}
 				dataId={leaf.id}
 				webviewIcon={webviewIcon}
-				icon={shouldShowHandle ? "grip" : customIcon ?? leaf.getIcon()}
+				icon={shouldShowHandle ? "grip" : leaf.getIcon()}
 				iconRevision={activeFileTick}
 				onIconRender={onIconRender}
-				isActive={leaf.tabHeaderEl?.classList.contains("is-active")}
+				// Like the open file in the file explorer: only the tab in use is active
+				isActive={isActiveTab}
 				selectedCount={
 					isSelected ? getSelectedTabs().length : undefined
 				}
-				color={customColor}
 				{...listeners}
 			/>
 			{shouldShowHandle && handles}

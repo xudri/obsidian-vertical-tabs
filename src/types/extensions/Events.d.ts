@@ -8,6 +8,7 @@ export {};
 declare module "obsidian" {
 	interface Workspace {
 		on(name: typeof EVENTS.UPDATE_TOGGLE, callback: () => void): EventRef;
+		on(name: typeof EVENTS.REFRESH_ICONS, callback: () => void): EventRef;
 		on(name: typeof EVENTS.EPHEMERAL_TABS_INIT, callback: (autoClose: boolean) => void): EventRef;
 		on(name: typeof EVENTS.EPHEMERAL_TABS_DEINIT, callback: () => void): EventRef;
 		on(name: typeof EVENTS.EPHEMERAL_TABS_UPDATE, callback: (enabled: boolean, autoClose: boolean) => void): EventRef;

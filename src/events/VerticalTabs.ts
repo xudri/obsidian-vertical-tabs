@@ -38,6 +38,11 @@ export function registerVerticalTabsEvents(plugin: ObsidianVerticalTabs) {
 		})
 	);
 	plugin.registerEvent(
+		app.vault.on("rename", () => {
+			useViewState.getState().bumpActiveFileTick();
+		})
+	);
+	plugin.registerEvent(
 		workspace.on(EVENTS.REQUEST_ICON_REFRESH, () => {
 			useViewState.getState().bumpActiveFileTick();
 		})

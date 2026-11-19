@@ -6,78 +6,6 @@
 	margin-top: var(--size-4-4);
 	font-size: var(--font-ui-medium);
 
-	.title {
-		margin: 0 0 var(--size-4-2);
-	}
-
-	.buttons + .title {
-		margin-top: var(--size-4-8);
-	}
-
-	.buttons {
-		display: flex;
-		flex-direction: row;
-		column-gap: var(--size-4-5);
-		row-gap: var(--size-4-2);
-		flex-wrap: wrap;
-		justify-content: center;
-
-		a {
-			display: flex !important;
-			flex-wrap: wrap;
-			height: 36px;
-			min-width: 180px;
-			gap: var(--size-4-2);
-			padding: var(--size-4-1) var(--size-4-4);
-			align-items: center;
-			justify-content: center;
-			border-radius: var(--radius-m);
-			text-decoration: none;
-
-			&#vt-support-btn-kofi {
-				color: #202020;
-				background-color: #ffda6e;
-			}
-
-			&#vt-support-btn-github {
-				color: #202020;
-				background-color: #e3d5c6;
-			}
-
-			&#vt-support-btn-beta {
-				color: #3d2e1f;
-				background: linear-gradient(
-					135deg,
-					#f3e0c2 0%,
-					#ecd4a8 100%
-				);
-
-				.vt-support-btn-icon {
-					display: flex;
-					align-items: center;
-					--icon-size: var(--icon-s);
-					--icon-color: #3d2e1f;
-				}
-			}
-
-			&#vt-support-btn-roadmap {
-				color: #202020;
-				background-color: #e8e4de;
-
-				.vt-support-btn-icon {
-					display: flex;
-					align-items: center;
-					--icon-size: var(--icon-s);
-					--icon-color: #202020;
-				}
-			}
-
-			img {
-				margin: 0 !important;
-			}
-		}
-	}
-
 	.bug-report {
 		font-size: var(--font-ui-small);
 		margin-top: var(--size-4-6);
@@ -125,42 +53,6 @@
 
 		&.is-hidden {
 			display: none;
-		}
-
-		.idb-diagnostic-output {
-			display: flex;
-			flex-direction: column;
-			align-items: stretch;
-			width: 100%;
-			gap: var(--size-4-2);
-			margin-bottom: var(--size-4-4);
-
-			&.is-hidden {
-				display: none;
-			}
-
-			.idb-diagnostic-log {
-				width: 100%;
-				min-height: 12em;
-				max-height: 24em;
-				resize: vertical;
-				font-family: monospace;
-				font-size: var(--font-ui-smallest);
-				line-height: 1.4;
-				padding: var(--size-4-2);
-				border-radius: var(--radius-m);
-				border: 1px solid var(--background-modifier-border);
-				background-color: var(--background-primary);
-				color: var(--text-normal);
-			}
-
-			.idb-diagnostic-actions {
-				display: flex;
-				flex-direction: row;
-				flex-wrap: wrap;
-				justify-content: center;
-				gap: var(--size-4-2);
-			}
 		}
 
 		button {

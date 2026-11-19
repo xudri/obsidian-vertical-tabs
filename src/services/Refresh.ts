@@ -15,6 +15,8 @@ const sortIfPinned = (sort: () => void) => {
 	if (tabCacheStore.getState().sortStrategy?.compareFn === byPinned) sort();
 };
 
+let pendingRefreshTimer: number | null = null;
+
 export function autoRefresh(plugin: ObsidianVerticalTabs) {
 	const app = plugin.app;
 	const { refresh, sort } = tabCacheStore.getActions();
@@ -28,7 +30,11 @@ export function autoRefresh(plugin: ObsidianVerticalTabs) {
 	if (useSettings.getState().deduplicateTabs) {
 		app.workspace.trigger(EVENTS.DEDUPLICATE_TABS);
 	}
-	window.setTimeout(() => {
+	if (pendingRefreshTimer !== null) {
+		window.clearTimeout(pendingRefreshTimer);
+	}
+	pendingRefreshTimer = window.setTimeout(() => {
+		pendingRefreshTimer = null;
 		updateEphemeralTabs(app);
 		refresh(app);
 		removeNewTabs();

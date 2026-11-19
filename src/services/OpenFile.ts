@@ -26,12 +26,14 @@ export function addMenuItemsToFileContextMenu(
 		.map((entry) => entry.group)
 		.filter((group) => group !== null);
 	menu.addItem((item) => {
-		item.setSection(MENU_SECTION).setTitle("Open file in tab group...");
+		item.setSection(MENU_SECTION)
+			.setTitle("Open file in tab group...")
+			.setIcon("lucide-folder-input");
 		const submenu = item.setSubmenu();
 		groups.forEach((group) => {
 			submenu.addItem((item) => {
 				const title = getGroupTitle(group.id);
-				item.setTitle(title).onClick(() => {
+				item.setTitle(title).setIcon("lucide-folder").onClick(() => {
 					const leaf = runWithCanSplit(() =>
 						app.workspace.getLeaf("split")
 					);
@@ -42,7 +44,7 @@ export function addMenuItemsToFileContextMenu(
 		});
 		submenu.addSeparator();
 		submenu.addItem((item) => {
-			item.setTitle("New group").onClick(() => {
+			item.setTitle("New group").setIcon("lucide-folder-plus").onClick(() => {
 				const leaf = runWithCanSplit(() =>
 					app.workspace.getLeaf("split")
 				);
@@ -50,7 +52,7 @@ export function addMenuItemsToFileContextMenu(
 			});
 		});
 		submenu.addItem((item) => {
-			item.setTitle("New group with name...").onClick(() => {
+			item.setTitle("New group with name...").setIcon("lucide-folder-pen").onClick(() => {
 				new GroupNameModal(app, (groupName) => {
 					const leaf = runWithCanSplit(() =>
 						app.workspace.getLeaf("split")

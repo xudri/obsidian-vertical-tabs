@@ -1,5 +1,4 @@
 import { App } from "obsidian";
-import { NativeDragTabs } from "./NativeDragTabs";
 import { useViewState } from "src/models/ViewState";
 import { autoRefresh } from "./Refresh";
 import { REFRESH_TIMEOUT_LONG } from "src/constants/Timeouts";
@@ -9,7 +8,6 @@ import ObsidianVerticalTabs from "src/main";
 export class DragDetectionService {
 	private app: App;
 	private plugin: ObsidianVerticalTabs;
-	private nativeDragTabs: NativeDragTabs | null = null;
 	private dragInProgress = false;
 	private draggedLeaf: Element | null = null;
 	private altKeyTimeoutRef: ReturnType<typeof setTimeout> | null = null;
@@ -65,22 +63,6 @@ export class DragDetectionService {
 	};
 
 	public initialize(): void {
-		// Initialize native drag and drop for tab rearrangement
-		this.nativeDragTabs = new NativeDragTabs(this.app);
-		useViewState.getState().setNativeDragTabs(this.nativeDragTabs);
-		this.nativeDragTabs.initialize();
-
-		// Register layout-change event to refresh drag functionality
-		this.plugin.registerEvent(
-			this.app.workspace.on("layout-change", () => {
-				if (this.nativeDragTabs) {
-					this.app.workspace.iterateAllLeaves((leaf) => {
-						this.nativeDragTabs?.refreshLeaf(leaf);
-					});
-				}
-			})
-		);
-
 		// Register global DOM event listeners
 		this.plugin.registerDomEvent(window, "keydown", this.handleKeyDown);
 		this.plugin.registerDomEvent(window, "dragstart", this.handleDragStart);
@@ -92,10 +74,6 @@ export class DragDetectionService {
 		if (this.altKeyTimeoutRef) {
 			window.clearTimeout(this.altKeyTimeoutRef);
 			this.altKeyTimeoutRef = null;
-		}
-		if (this.nativeDragTabs) {
-			this.nativeDragTabs.cleanup();
-			this.nativeDragTabs = null;
 		}
 	}
 }
