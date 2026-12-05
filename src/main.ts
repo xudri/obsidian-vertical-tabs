@@ -53,6 +53,11 @@ import { patchLayoutRestore } from "./services/LayoutRestore";
 import { patchStartupSnapshot } from "./services/StartupSnapshot";
 import { registerMobileTabSwitcher } from "./services/MobileTabSwitcher";
 import { registerGroupSync } from "./services/GroupSync";
+import { initRecentFiles } from "./stores/RecentFilesStore";
+import {
+	closeLegacyRecentFilesGroup,
+	unloadSpaceTabs,
+} from "./services/SpaceActions";
 import { ViewEphemeralState } from "obsidian-typings";
 import { applyTabTitle } from "./services/Customization";
 import { localStorageService } from "./stores/LocalStorageService";
@@ -76,6 +81,7 @@ import {
 	reconcileSpaces,
 	restoreSuspendedSpaces,
 	suspendHiddenSpaces,
+	spaceStore,
 } from "./stores/SpaceStore";
 
 export default class ObsidianVerticalTabs extends Plugin {
@@ -111,6 +117,19 @@ export default class ObsidianVerticalTabs extends Plugin {
 		registerEvents(this);
 		this.registerSpaceEvents();
 		registerMobileTabSwitcher(this);
+		initRecentFiles(this.app.appId);
+		// Groups work like workspaces: the group you leave unloads its tabs
+		this.register(
+			spaceStore.subscribe((state, prev) => {
+				const left = prev.activeSpace;
+				if (left && left !== state.activeSpace) {
+					window.setTimeout(
+						() => void unloadSpaceTabs(this.app, left),
+						150
+					);
+				}
+			})
+		);
 		const groupSync = registerGroupSync(this);
 		registerCommands(this);
 		await this.patchViews();
@@ -171,6 +190,19 @@ export default class ObsidianVerticalTabs extends Plugin {
 							.getState()
 							.refreshToggleButtons(this.app);
 					}, REFRESH_TIMEOUT_LONG);
+					closeLegacyRecentFilesGroup(this.app);
+					// Background groups start unloaded, like saved workspaces (after
+					// the layout has settled, so hidden groups are really hidden)
+					window.setTimeout(() => {
+						void (async () => {
+							const { paneToSpace, activeSpace } = spaceStore.getState();
+							for (const space of new Set(Object.values(paneToSpace))) {
+								if (space !== activeSpace) {
+									await unloadSpaceTabs(this.app, space);
+								}
+							}
+						})();
+					}, 1500);
 					// After the plugin's own restore: take newer groups from
 					// another device, then start sharing this device's
 					await groupSync.start();

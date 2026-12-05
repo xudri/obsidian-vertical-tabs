@@ -1,6 +1,6 @@
 {
 	"name": "vertical-tabs-x",
-	"version": "1.9.8",
+	"version": "1.9.9",
 	"description": "Offer an alternative view that displays open tabs vertically, allowing users to group and organize tabs for a better navigation experience.",
 	"main": "main.js",
 	"scripts": {

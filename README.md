@@ -3,7 +3,7 @@
 **A fork of [Vertical Tabs](https://github.com/oxdc/obsidian-vertical-tabs) by [oxdc](https://github.com/oxdc)**, rebuilt around Chrome-style tab groups, an All Tabs overview, a two-mode tab switcher, and a lighter, faster core. It installs as a separate plugin (`id: vertical-tabs-x`) next to the original; do not enable both at once, because they register the same kind of sidebar view.
 
 - Based on Vertical Tabs **0.18.6** (MIT). All credit for the original design goes to oxdc.
-- Current version: **1.9.8** · desktop, tablet, and phone · English and Indonesian interface (follows Obsidian's language).
+- Current version: **1.9.9** · desktop, tablet, and phone · English and Indonesian interface (follows Obsidian's language).
 
 ---
 
@@ -66,7 +66,7 @@ Two commands, both re-bindable in *Settings → Hotkeys*:
 
 ### Recent files
 
-A built-in **Recent files** group, pinned at the top of the dropdown and All Tabs, holds the five most recently opened notes.
+A **Recent files** section at the top of the sidebar (toolbar button with the history icon) lists the five most recently opened files as plain shortcuts, drawn like the file explorer and folded by default. Nothing is loaded until you click one; it then opens in the current tab (Ctrl/Cmd-click or middle-click: a new tab).
 
 ### Sync groups between devices
 
@@ -82,6 +82,7 @@ Optional (*Settings → Device & system → Sync groups between devices*, off by
 
 ### Startup and performance
 
+- **Groups work like saved workspaces.** When you open another group, the tabs of the one you left go back to unloaded; opening a group loads only the tabs on screen, and the rest load when clicked.
 - **Opens like plain Obsidian.** Panes of groups you are not looking at are hidden while Obsidian rebuilds the layout, so the first frame shows only the open group, and the tabs of hidden groups stay unloaded until you open them. Fewer loaded views also make theme changes cheaper.
 - **Clean startup snapshot.** Obsidian 1.15 paints a saved snapshot of the window while it loads; the plugin removes nested buttons from it (left by some toolbar plugins) so it does not collapse into squeezed columns, and it keeps the sidebar on Vertical Tabs instead of flipping to the file explorer.
 - **Lighter code:** Preact instead of React and removed dead code (the bundle shrank from 433 KB in this fork's 1.7.0 to 296 KB).
@@ -101,7 +102,8 @@ Per-tab zoom, tab navigation presets (Obsidian, Obsidian+, IDE, Explorer, Notebo
 - Chrome-style group and sub-group colours with a colour picker and per-sub-group overrides.
 - All Tabs overview (cards with previews, 2D arrow navigation, folding, fold/unfold all, drag to arrange, close buttons, theme-matched frame, configurable highlight colour, Obsidian logo).
 - Two-mode quick tab switcher (MRU hold-and-release, and All Tabs).
-- Built-in Recent files group.
+- Recent files list in the sidebar (file shortcuts, nothing loaded until clicked).
+- Groups that unload their tabs when you leave them.
 - Split dividers and layout-aware placement of new splits.
 - Sync groups between devices.
 - Mobile: All Tabs as the tab switcher, an open-group-only tab switcher, touch drag, phone layout fixes.

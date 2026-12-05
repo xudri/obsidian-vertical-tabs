@@ -7,7 +7,6 @@ import {
 	activateSpace,
 	expectPaneIn,
 	NEW_SPACE,
-	RECENT_FILES_SPACE,
 	reorderSpaces,
 	showLeaf,
 	spaceStore,
@@ -16,7 +15,6 @@ import { startPointerArrange } from "src/utils/PointerArrange";
 import {
 	addSpaceMenuItems,
 	listSpaces,
-	openRecentFilesSpace,
 	renameSpace,
 } from "src/services/SpaceActions";
 import { runWithCanSplit } from "src/services/PlatformCanSplit";
@@ -27,6 +25,7 @@ import {
 	unifiedMissionControlStore,
 } from "src/events/QuickTabSwitcher";
 import { t } from "src/i18n";
+import { showRecentFiles } from "src/stores/RecentFilesStore";
 
 interface MenuRect {
 	top: number;
@@ -212,31 +211,41 @@ export const SpaceSwitcher = () => {
 							overflowY: "auto",
 						}}
 					>
+						<div
+							className="menu-item vt-group-picker-item vt-group-picker-recent"
+							onClick={() => {
+								showRecentFiles();
+								setIsOpen(false);
+							}}
+						>
+							<span
+								className="menu-item-icon vt-group-picker-recent-icon"
+								ref={(el) => {
+									if (el && !el.hasChildNodes()) {
+										setIcon(el, "history");
+									}
+								}}
+							/>
+							<span className="menu-item-title vt-group-picker-label">
+								{t("recentFiles")}
+							</span>
+						</div>
 						{spaces.map((space) => (
 							<div
 								key={space.id}
 								data-space-id={space.id}
-								data-movable={
-									space.id !== RECENT_FILES_SPACE
-										? "true"
-										: undefined
-								}
+								data-movable="true"
 								className={toClassName({
 									"menu-item": true,
 									"vt-group-picker-item": true,
 									"is-selected": space.id === activeSpace,
 								})}
 								onClick={() => {
-									if (space.id === RECENT_FILES_SPACE) {
-										void openRecentFilesSpace(app);
-									} else {
-										activateSpace(app, space.id);
-									}
+									activateSpace(app, space.id);
 									setIsOpen(false);
 								}}
 							>
-								{space.id !== RECENT_FILES_SPACE && (
-									<span
+								<span
 										className="vt-picker-drag-handle"
 										aria-hidden="true"
 										ref={(el) => {
@@ -281,7 +290,6 @@ export const SpaceSwitcher = () => {
 											});
 										}}
 									/>
-								)}
 								<span
 									className="vt-group-picker-dot"
 									style={{

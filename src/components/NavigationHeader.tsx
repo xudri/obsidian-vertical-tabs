@@ -4,8 +4,10 @@ import { Menu, Platform } from "obsidian";
 import { tabCacheStore } from "src/stores/TabCacheStore";
 import { sortStrategies } from "src/services/SortTabs";
 import { useViewState } from "src/models/ViewState";
-import { RECENT_FILES_SPACE, spaceStore } from "src/stores/SpaceStore";
-import { openRecentFilesSpace } from "src/services/SpaceActions";
+import {
+	recentFilesStore,
+	toggleRecentFiles,
+} from "src/stores/RecentFilesStore";
 import { t } from "src/i18n";
 
 interface NavigationHeaderProps {
@@ -27,7 +29,7 @@ export const NavigationHeader = (props: NavigationHeaderProps) => {
 		(state) => state.globalCollapseState
 	);
 	const isSingleGroup = hasOnlyOneGroup() && hideSidebars;
-	const activeSpace = spaceStore((state) => state.activeSpace);
+	const recentVisible = recentFilesStore((state) => state.visible);
 
 	const toggleTabVisibility = () =>
 		setSettings({ autoHideHorizontalTabs: !autoHideHorizontalTabs });
@@ -117,8 +119,8 @@ export const NavigationHeader = (props: NavigationHeaderProps) => {
 					icon="history"
 					action="recent-files"
 					tooltip={t("recentFiles")}
-					onClick={() => void openRecentFilesSpace(app)}
-					isActive={activeSpace === RECENT_FILES_SPACE}
+					onClick={toggleRecentFiles}
+					isActive={recentVisible}
 					isNavAction={true}
 				/>
 				<IconButton

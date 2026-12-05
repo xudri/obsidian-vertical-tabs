@@ -15,6 +15,7 @@ import {
 import { tabCacheStore } from "src/stores/TabCacheStore";
 import { metadataService } from "src/stores/TabMetadataService";
 import { autoRefresh } from "./Refresh";
+import { closeLegacyRecentFilesGroup } from "./SpaceActions";
 import {
 	disableUniversalCanSplit,
 	enableUniversalCanSplit,
@@ -127,6 +128,7 @@ export function registerGroupSync(plugin: ObsidianVerticalTabs): {
 				setSpaceSyncSuspended(false);
 			}
 			reconcileSpaces(app);
+			closeLegacyRecentFilesGroup(app);
 			autoRefresh(plugin);
 			new Notice(
 				t("groupSyncApplied").replace("{device}", remote.deviceName)

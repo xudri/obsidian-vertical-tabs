@@ -3,6 +3,8 @@ import {
 	Menu,
 	Notice,
 	TFile,
+	View,
+	ViewState,
 	WorkspaceLeaf,
 	WorkspaceParent,
 	WorkspaceSplit,
@@ -12,7 +14,6 @@ import { Identifier } from "src/models/VTWorkspace";
 import {
 	activateSpace,
 	dissolveSpace,
-	ensureRecentFilesSpaceMeta,
 	expectPaneIn,
 	getPanesOfSpace,
 	isInMainWindow,
@@ -54,7 +55,7 @@ export function getSpaceTitle(
 	return meta?.title || paneTitle || DEFAULT_GROUP_TITLE;
 }
 
-/** Every group of the main window, with Recent files pinned on top, in canonical user order. */
+/** Every group of the main window, in canonical user order. */
 export function listSpaces(app: App): SpaceSummary[] {
 	const { paneToSpace, meta, spaceOrder } = spaceStore.getState();
 	const { groupIDs } = tabCacheStore.getState();
@@ -74,14 +75,7 @@ export function listSpaces(app: App): SpaceSummary[] {
 		}
 	}
 
-	const result: SpaceSummary[] = [
-		{
-			id: RECENT_FILES_SPACE,
-			title: meta[RECENT_FILES_SPACE]?.title || t("recentFiles"),
-			color: meta[RECENT_FILES_SPACE]?.color || "#8b5cf6",
-			paneIDs: panesBySpace.get(RECENT_FILES_SPACE) ?? [],
-		},
-	];
+	const result: SpaceSummary[] = [];
 
 	const orderedUserSpaces = [
 		...spaceOrder.filter(
@@ -152,86 +146,160 @@ export function createNewTabInPane(
 
 const RECENT_FILES_GROUP_LIMIT = 5;
 
+type DeferredViewCtor = new (
+	leaf: WorkspaceLeaf,
+	type: string,
+	icon: string,
+	title: string
+) => View;
+type OpenableLeaf = WorkspaceLeaf & {
+	open(view: View): Promise<void>;
+	updateHeader?(): void;
+};
+/** Obsidian's own class for an unloaded ("deferred") tab view. */
+let deferredViewCtor: DeferredViewCtor | null = null;
+
 /**
- * Populate and switch to the dedicated "Recent files" group in Vertical Tabs
- * so recently opened files appear directly as vertical tabs.
+ * A new tab for `file` that stays unloaded until it is shown. Obsidian
+ * defers a view when its state carries an icon and title and the tab is not
+ * on screen, so the new tab is hidden before its file is set.
  */
-export async function openRecentFilesSpace(app: App): Promise<void> {
-	ensureRecentFilesSpaceMeta();
-	const files = app.workspace
+async function createDeferredLeaf(
+	app: App,
+	pane: WorkspaceParent,
+	index: number,
+	file: TFile
+): Promise<WorkspaceLeaf> {
+	const leaf = app.workspace.createLeafInParent(
+		pane as unknown as WorkspaceSplit,
+		index
+	);
+	leaf.containerEl.hide();
+	await leaf.setViewState({
+		type: app.viewRegistry.getTypeByExtension(file.extension) ?? "markdown",
+		state: { file: file.path },
+		icon: recentFileIcon(file),
+		title: file.basename,
+	} as ViewState);
+	if (leaf.isDeferred && !deferredViewCtor) {
+		deferredViewCtor = leaf.view.constructor as DeferredViewCtor;
+	}
+	return leaf;
+}
+
+/**
+ * Vertical Tabs X: groups work like saved workspaces. When another group is
+ * opened, the tabs of the group you left go back to the unloaded ("deferred")
+ * state Obsidian uses for tabs restored at startup; each reloads, with its
+ * scroll position, when it is shown again. Only panes that are hidden are
+ * touched, and empty tabs are left alone.
+ */
+export async function unloadSpaceTabs(
+	app: App,
+	space: Identifier
+): Promise<void> {
+	if (!deferredViewCtor) {
+		// take Obsidian's class from a tab that is already unloaded
+		app.workspace.iterateAllLeaves((leaf) => {
+			if (!deferredViewCtor && leaf.isDeferred) {
+				deferredViewCtor = leaf.view.constructor as DeferredViewCtor;
+			}
+		});
+	}
+	const focused = app.workspace.activeLeaf;
+	try {
+		await unloadPanes(app, space);
+	} finally {
+		// never let the unload move focus to the group that was left
+		if (
+			focused &&
+			app.workspace.activeLeaf !== focused &&
+			focused.getRoot() === app.workspace.rootSplit
+		) {
+			app.workspace.setActiveLeaf(focused, { focus: false });
+		}
+	}
+}
+
+async function unloadPanes(app: App, space: Identifier): Promise<void> {
+	for (const pane of getPanesOfSpace(app, space)) {
+		if (pane.containerEl.isShown()) continue;
+		for (const leaf of [...pane.children]) {
+			// the focused tab is left alone: changing it would make Obsidian
+			// report it as the active tab again and bring its group back
+			if (
+				leaf.isDeferred ||
+				leaf === app.workspace.activeLeaf ||
+				(leaf as { working?: boolean }).working
+			) {
+				continue;
+			}
+			const viewState = leaf.getViewState();
+			if (!viewState.type || viewState.type === "empty") continue;
+			const icon = leaf.view.getIcon();
+			const title = leaf.view.getDisplayText();
+			if (!deferredViewCtor) {
+				// learn the class from a throwaway tab in this hidden pane
+				const file = app.workspace.getActiveFile() ??
+					app.vault.getMarkdownFiles()[0];
+				if (!file) return;
+				const probe = await createDeferredLeaf(
+					app,
+					pane,
+					pane.children.length,
+					file
+				);
+				probe.detach();
+				if (!deferredViewCtor) return;
+			}
+			try {
+				const ephemeral = leaf.getEphemeralState();
+				const view = new deferredViewCtor(
+					leaf,
+					viewState.type,
+					icon,
+					title
+				) as View & { setEphemeralState(state: unknown): void };
+				await view.setState(viewState.state ?? {}, { history: false });
+				view.setEphemeralState(ephemeral);
+				await (leaf as OpenableLeaf).open(view);
+				(leaf as OpenableLeaf).updateHeader?.();
+			} catch (error) {
+				console.error("[VerticalTabsX] unload tab failed:", error);
+				return;
+			}
+		}
+	}
+}
+
+function recentFileIcon(file: TFile): string {
+	const ext = file.extension.toLowerCase();
+	if (ext === "canvas") return "lucide-layout-dashboard";
+	if (ext === "pdf") return "lucide-file-text";
+	if (["png", "jpg", "jpeg", "gif", "webp", "svg", "bmp", "avif"].includes(ext))
+		return "lucide-image";
+	return "lucide-file";
+}
+
+/** The most recently opened files that still exist, newest first. */
+export function getRecentFiles(app: App): TFile[] {
+	return app.workspace
 		.getLastOpenFiles()
 		.map((path) => app.vault.getAbstractFileByPath(path))
 		.filter((file): file is TFile => file instanceof TFile)
 		.slice(0, RECENT_FILES_GROUP_LIMIT);
+}
 
-	let pane = getPanesOfSpace(app, RECENT_FILES_SPACE).find((p) =>
-		isInMainWindow(app, p)
-	);
-
-	if (!pane) {
-		if (files.length === 0) {
-			new Notice(t("noRecentFiles"));
-			return;
-		}
-		const anchor = app.workspace.getMostRecentLeaf(app.workspace.rootSplit);
-		if (!anchor) return;
-		expectPaneIn(RECENT_FILES_SPACE, false, anchor.parent?.id);
-		const createdLeaf = runWithCanSplit(() =>
-			app.workspace.createLeafBySplit(anchor, "vertical")
-		);
-		pane = createdLeaf.parent ?? undefined;
-		reconcileSpaces(app, createdLeaf);
-	}
-
-	if (!pane) return;
-
-	if (files.length === 0) {
-		activateSpace(app, RECENT_FILES_SPACE);
-		new Notice(t("noRecentFiles"));
-		return;
-	}
-
-	const existing = [...pane.children];
-	const targetLeaves: WorkspaceLeaf[] = [];
-
-	for (let i = 0; i < files.length; i++) {
-		const file = files[i];
-		if (!file) continue;
-		const leaf =
-			existing[i] ??
-			app.workspace.createLeafInParent(
-				pane as unknown as WorkspaceSplit,
-				i
-			);
-		targetLeaves.push(leaf);
-		const currentPath = (
-			leaf.getViewState().state as { file?: string } | undefined
-		)?.file;
-		if (currentPath !== file.path) {
-			await leaf.setViewState({
-				type: "markdown",
-				state: { file: file.path },
-				active: i === 0,
-			});
-		}
-	}
-
-	for (let i = existing.length - 1; i >= files.length; i--) {
-		existing[i]?.detach();
-	}
-
-	void tabCacheStore
-		.getActions()
-		.saveGroupMetadata(pane.id, { title: t("recentFiles") });
-
-	const topLeaf = targetLeaves[0] ?? pane.children[0];
-	if (topLeaf) {
-		pane.selectTab(topLeaf);
-		showLeaf(app, topLeaf, true);
-	} else {
-		activateSpace(app, RECENT_FILES_SPACE);
-	}
-	tabCacheStore.getActions().refresh(app);
+/**
+ * Before 1.9.9 Recent files was a group of real tabs; it is now a list of
+ * file shortcuts in the sidebar. Close the old group's tabs once, and again
+ * if group sync brings one back from a device on an older version.
+ */
+export function closeLegacyRecentFilesGroup(app: App) {
+	const panes = getPanesOfSpace(app, RECENT_FILES_SPACE);
+	if (panes.length === 0) return;
+	panes.forEach((pane) => pane.detach());
+	reconcileSpaces(app);
 }
 
 export function renameSpace(app: App, space: Identifier, current: string) {

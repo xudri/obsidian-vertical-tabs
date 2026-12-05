@@ -37,6 +37,7 @@ import {
 	spaceStore,
 } from "src/stores/SpaceStore";
 import { SpaceSwitcher } from "./SpaceSwitcher";
+import { RecentFiles } from "./RecentFiles";
 import { t } from "src/i18n";
 
 export const NavigationContent = () => {
@@ -286,6 +287,7 @@ export const NavigationContent = () => {
 		<div className={toClassName(rootContainerClasses)}>
 			<SpaceSwitcher />
 			<div className={toClassName(containerClasses)}>
+				<RecentFiles />
 				<DndContext
 					sensors={sensors}
 					collisionDetection={closestCenter}

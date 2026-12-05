@@ -409,3 +409,65 @@ body.is-mobile
 	--icon-size: var(--icon-s);
 	padding: var(--size-4-1);
 }
+
+// Vertical Tabs X: Recent files as file shortcuts, drawn like the file explorer
+.vt-recent-files {
+	margin-bottom: var(--size-4-2);
+	padding-bottom: var(--size-4-1);
+	border-bottom: 1px solid var(--background-modifier-border);
+
+	.tree-item-self {
+		align-items: center;
+		gap: var(--size-4-1);
+	}
+
+	.vt-recent-icon {
+		display: inline-flex;
+		align-items: center;
+		flex-shrink: 0;
+		color: var(--icon-color);
+
+		svg {
+			width: var(--icon-s);
+			height: var(--icon-s);
+		}
+	}
+
+	.collapse-icon .vt-recent-icon {
+		color: inherit;
+	}
+
+	.collapse-icon.is-collapsed svg {
+		transform: rotate(-90deg);
+	}
+
+	.nav-file-title-content {
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+
+	.vt-recent-empty {
+		padding: var(--size-4-1) var(--size-4-6);
+		color: var(--text-faint);
+		font-size: var(--font-ui-small);
+	}
+}
+
+.vt-group-picker-menu .vt-group-picker-recent {
+	color: var(--text-muted);
+	border-bottom: 1px solid var(--background-modifier-border);
+	border-radius: 0;
+	margin-bottom: var(--size-2-1);
+}
+
+.vt-group-picker-recent-icon {
+	display: inline-flex;
+	align-items: center;
+	flex-shrink: 0;
+
+	svg {
+		width: var(--icon-s);
+		height: var(--icon-s);
+	}
+}
