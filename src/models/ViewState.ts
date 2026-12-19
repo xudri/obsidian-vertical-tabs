@@ -163,34 +163,43 @@ const clearNonEphemeralTabs = () => {
 
 // prettier-ignore
 
-const getCornerContainers = (tabContainers: Array<Element>) => {
-	const visibleTabContainers = tabContainers.filter(
-		(tabContainer) =>
-			tabContainer.clientHeight > 0 && tabContainer.clientWidth > 0
-	);
-	const x = visibleTabContainers.map(
-		(tabContainer) => tabContainer.getBoundingClientRect().x
-	);
-	const y = visibleTabContainers.map(
-		(tabContainer) => tabContainer.getBoundingClientRect().y
-	);
-	const xMin = Math.min(...x);
-	const yMin = Math.min(...y);
-	const xMax = Math.max(...x);
-	const topLeftContainer = visibleTabContainers.find(
-		(tabContainer) =>
-			tabContainer.getBoundingClientRect().x === xMin &&
-			tabContainer.getBoundingClientRect().y === yMin
-	);
-	const topRightContainer = visibleTabContainers.find(
-		(tabContainer) =>
-			tabContainer.getBoundingClientRect().x === xMax &&
-			tabContainer.getBoundingClientRect().y === yMin
-	);
-	const allTopContainers = visibleTabContainers.filter(
-		(tabContainer) => tabContainer.getBoundingClientRect().y === yMin
-	);
-	return { topLeftContainer, topRightContainer, allTopContainers };
+// Vertical Tabs X: each pane is measured once (one layout pass), and every
+// class change happens after all measuring, so the browser never has to
+// recalculate the layout in between (it used to, twice per refresh).
+interface MeasuredContainer {
+	el: Element;
+	x: number;
+	y: number;
+}
+
+const measureContainers = (
+	tabContainers: Array<Element>
+): MeasuredContainer[] =>
+	tabContainers
+		.map((el) => ({ el, rect: el.getBoundingClientRect() }))
+		.filter(({ rect }) => rect.width > 0 && rect.height > 0)
+		.map(({ el, rect }) => ({ el, x: rect.x, y: rect.y }));
+
+const getCornerContainers = (measured: MeasuredContainer[]) => {
+	if (measured.length === 0) {
+		return {
+			topLeftContainer: undefined,
+			topRightContainer: undefined,
+			allTopContainers: [] as Element[],
+		};
+	}
+	const xMin = Math.min(...measured.map((m) => m.x));
+	const xMax = Math.max(...measured.map((m) => m.x));
+	const yMin = Math.min(...measured.map((m) => m.y));
+	return {
+		topLeftContainer: measured.find((m) => m.x === xMin && m.y === yMin)
+			?.el,
+		topRightContainer: measured.find((m) => m.x === xMax && m.y === yMin)
+			?.el,
+		allTopContainers: measured
+			.filter((m) => m.y === yMin)
+			.map((m) => m.el),
+	};
 };
 
 // Guard to prevent recursive callback calls
@@ -382,6 +391,16 @@ export const useViewState = create<ViewState>()((set, get) => ({
 		const tabContainers = Array.from(
 			activeDocument.querySelectorAll(".workspace-tabs")
 		);
+		// measure everything first …
+		const measured = measureContainers(tabContainers);
+		const { topLeftContainer, topRightContainer, allTopContainers } =
+			getCornerContainers(measured);
+		const topRightMainContainer = getCornerContainers(
+			measured.filter(
+				(m) => !m.el.parentElement?.hasClass("mod-right-split")
+			)
+		).topRightContainer;
+		// … then change classes
 		tabContainers.forEach((tabContainer) => {
 			tabContainer.classList.remove(
 				"vt-mod-top-left-space",
@@ -389,16 +408,8 @@ export const useViewState = create<ViewState>()((set, get) => ({
 				"vt-mod-top-right-main"
 			);
 		});
-		const { topLeftContainer, topRightContainer, allTopContainers } =
-			getCornerContainers(tabContainers);
 		topLeftContainer?.classList.add("vt-mod-top-left-space");
 		topRightContainer?.classList.add("vt-mod-top-right-space");
-		const excludedRightSidebar = tabContainers.filter(
-			(tabContainer) =>
-				!tabContainer.parentElement?.hasClass("mod-right-split")
-		);
-		const topRightMainContainer =
-			getCornerContainers(excludedRightSidebar).topRightContainer;
 		topRightMainContainer?.classList.add("vt-mod-top-right-main");
 		allTopContainers.forEach((container) => {
 			container.classList.add("vt-mod-top-space");

@@ -13,7 +13,7 @@ import {
 import { usePlugin, useSettings } from "src/models/PluginContext";
 import { Menu, Platform, WorkspaceLeaf } from "obsidian";
 import { WebviewerView } from "obsidian-typings";
-import { GroupCacheEntry, tabCacheStore } from "src/stores/TabCacheStore";
+import { tabCacheStore } from "src/stores/TabCacheStore";
 import { useViewState, VIEW_CUE_PREV } from "src/models/ViewState";
 import { useTabSelection } from "src/stores/TabSelectionStore";
 import { deduplicateTitle } from "src/services/DeduplicateTitle";
@@ -35,8 +35,6 @@ import {
 	getWikiLinkFromLeaf,
 } from "src/services/WikiLinks";
 import { insertToEditor } from "src/services/InsertText";
-import { GroupType } from "src/models/VTWorkspace";
-import { moveTabToEnd, moveTabToNewGroup } from "src/services/MoveTab";
 import { showLeaf } from "src/stores/SpaceStore";
 import {
 	attachSubmenu,
@@ -45,10 +43,9 @@ import {
 	showFileMenu,
 	showTabMenu,
 } from "src/services/NativeMenus";
-import { GroupNameModal } from "src/views/GroupNameModal";
-import { getGroupTitle, setGroupTitle } from "src/services/Customization";
 import { EVENTS } from "src/constants/Events";
 import { applyMenuIcons, createVTMenu } from "src/services/Menu";
+import { addMoveTabMenuItems } from "src/services/MoveTabMenu";
 import { eventBindingService } from "src/stores/EventBindingService";
 import { t } from "src/i18n";
 
@@ -269,44 +266,9 @@ export const Tab = memo(function Tab(props: TabProps) {
 		onDragFile(app, e, leaf);
 
 	/* Commands - Move */
-	const addMoveOptionsToMenu = (menu: Menu) => {
-		const isOtherRootGroup = (entry: GroupCacheEntry) =>
-			entry.groupType === GroupType.RootSplit &&
-			entry.group !== leaf.parent;
-		const groups = Array.from(tabCacheStore.getState().groups.values())
-			.filter(isOtherRootGroup)
-			.map((entry) => entry.group)
-			.filter((group) => group !== null);
-		groups.forEach((group) => {
-			menu.addItem((item) => {
-				const title = getGroupTitle(group.id);
-				item.setTitle(title).onClick(() =>
-					moveTabToEnd(app, leaf.id, group)
-				);
-			});
-		});
-		menu.addSeparator();
-		menu.addItem((item) => {
-			item.setTitle("New group").onClick(() =>
-				moveTabToNewGroup(app, leaf.id)
-			);
-			item.VTMenuAction = "new-group";
-		});
-		menu.addItem((item) => {
-			item.setTitle("New group with name...").onClick(() => {
-				new GroupNameModal(app, (groupName) => {
-					void moveTabToNewGroup(app, leaf.id).then((movedLeaf) => {
-						if (!movedLeaf) return;
-						window.setTimeout(() => {
-							const group = movedLeaf.parent;
-							if (group) void setGroupTitle(group.id, groupName);
-						});
-					});
-				}).open();
-			});
-			item.VTMenuAction = "new-group-with-name";
-		});
-	};
+	// Vertical Tabs X: the real groups and sub-groups (see MoveTabMenu)
+	const addMoveOptionsToMenu = (menu: Menu) =>
+		addMoveTabMenuItems(menu, app, leaf);
 
 	/* Commands - Title editing */
 	const startEditing = () => {
@@ -347,7 +309,7 @@ export const Tab = memo(function Tab(props: TabProps) {
 		// Move
 		if (Platform.isDesktop) {
 			menu.addItem((item) => {
-				item.setSection("move").setTitle("Move to group");
+				item.setSection("move").setTitle(t("moveToGroup"));
 				const submenu = item.setSubmenu();
 				submenu.isVTMenu = true;
 				addMoveOptionsToMenu(submenu);

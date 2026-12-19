@@ -36,6 +36,8 @@ const EN = {
 	splitRight: "Split right",
 	splitDown: "Split down",
 	moveToOwnGroup: "Move to its own group",
+	moveToGroup: "Move to group",
+	newGroupWithName: "New group with name...",
 	moveIntoGroup: "Move into group",
 	separateSubGroups: "Separate sub-groups into groups",
 	closeGroup: "Close group",
@@ -246,7 +248,6 @@ const EN = {
 	syncGroupsName: "Sync groups between devices",
 	syncGroupsDesc:
 		"Shares groups, sub-groups, tabs, colours, order, and titles with your other devices through the vault (file groups-sync.json in the plugin folder). When Obsidian opens or comes back to the foreground, newer groups from another device replace this device's; the most recent change wins.",
-	groupSyncApplied: "Vertical Tabs X: groups updated from your {device}",
 	backgroundModeName: "Background mode (hide sidebar UI)",
 	backgroundModeDesc:
 		"Runs navigation, deduplication, and switching rules in the background without showing the Vertical Tabs sidebar.",
@@ -300,6 +301,8 @@ const ID: Record<keyof typeof EN, string> = {
 	splitRight: "Bagi ke kanan",
 	splitDown: "Bagi ke bawah",
 	moveToOwnGroup: "Pindahkan ke grup sendiri",
+	moveToGroup: "Pindahkan ke grup",
+	newGroupWithName: "Grup baru dengan nama...",
 	moveIntoGroup: "Pindahkan ke grup",
 	separateSubGroups: "Pisahkan sub-grup menjadi grup",
 	closeGroup: "Tutup grup",
@@ -510,7 +513,6 @@ const ID: Record<keyof typeof EN, string> = {
 	syncGroupsName: "Sinkronkan grup antar perangkat",
 	syncGroupsDesc:
 		"Berbagi grup, sub-grup, tab, warna, urutan, dan judul dengan perangkat lain lewat vault (berkas groups-sync.json di folder plugin). Saat Obsidian dibuka atau kembali ke depan, grup yang lebih baru dari perangkat lain menggantikan grup di perangkat ini; perubahan terakhir yang berlaku.",
-	groupSyncApplied: "Vertical Tabs X: grup diperbarui dari {device} Anda",
 	backgroundModeName: "Mode latar belakang (sembunyikan UI sidebar)",
 	backgroundModeDesc:
 		"Menjalankan aturan navigasi, anti-duplikat, dan pengalih tab di latar belakang tanpa menampilkan sidebar Vertical Tabs.",

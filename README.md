@@ -3,7 +3,7 @@
 **A fork of [Vertical Tabs](https://github.com/oxdc/obsidian-vertical-tabs) by [oxdc](https://github.com/oxdc)**, rebuilt around Chrome-style tab groups, an All Tabs overview, a two-mode tab switcher, and a lighter, faster core. It installs as a separate plugin (`id: vertical-tabs-x`) next to the original; do not enable both at once, because they register the same kind of sidebar view.
 
 - Based on Vertical Tabs **0.18.6** (MIT). All credit for the original design goes to oxdc.
-- Current version: **1.9.9** · desktop, tablet, and phone · English and Indonesian interface (follows Obsidian's language).
+- Current version: **1.9.12** · desktop, tablet, and phone · English and Indonesian interface (follows Obsidian's language).
 
 ---
 

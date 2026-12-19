@@ -453,21 +453,3 @@ body.is-mobile
 		font-size: var(--font-ui-small);
 	}
 }
-
-.vt-group-picker-menu .vt-group-picker-recent {
-	color: var(--text-muted);
-	border-bottom: 1px solid var(--background-modifier-border);
-	border-radius: 0;
-	margin-bottom: var(--size-2-1);
-}
-
-.vt-group-picker-recent-icon {
-	display: inline-flex;
-	align-items: center;
-	flex-shrink: 0;
-
-	svg {
-		width: var(--icon-s);
-		height: var(--icon-s);
-	}
-}

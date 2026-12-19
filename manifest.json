@@ -1,7 +1,7 @@
 {
 	"id": "vertical-tabs-x",
 	"name": "Vertical Tabs X",
-	"version": "1.9.9",
+	"version": "1.9.12",
 	"minAppVersion": "1.8.7",
 	"description": "Fork of Vertical Tabs by oxdc. Tabs are organised in independent groups with sub-groups and splits, drawn like the folders and files of the file explorer.",
 	"author": "xudri",

@@ -25,7 +25,6 @@ import {
 	unifiedMissionControlStore,
 } from "src/events/QuickTabSwitcher";
 import { t } from "src/i18n";
-import { showRecentFiles } from "src/stores/RecentFilesStore";
 
 interface MenuRect {
 	top: number;
@@ -211,25 +210,6 @@ export const SpaceSwitcher = () => {
 							overflowY: "auto",
 						}}
 					>
-						<div
-							className="menu-item vt-group-picker-item vt-group-picker-recent"
-							onClick={() => {
-								showRecentFiles();
-								setIsOpen(false);
-							}}
-						>
-							<span
-								className="menu-item-icon vt-group-picker-recent-icon"
-								ref={(el) => {
-									if (el && !el.hasChildNodes()) {
-										setIcon(el, "history");
-									}
-								}}
-							/>
-							<span className="menu-item-title vt-group-picker-label">
-								{t("recentFiles")}
-							</span>
-						</div>
 						{spaces.map((space) => (
 							<div
 								key={space.id}

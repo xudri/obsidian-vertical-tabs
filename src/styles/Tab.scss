@@ -1,4 +1,13 @@
 .obsidian-vertical-tabs-container {
+	// Vertical Tabs X: a web page's favicon (an image, often 32px) is drawn
+	// at the size of the other tab icons, so its row is not taller
+	.tree-item.is-tab .tree-item-icon img {
+		width: var(--icon-s);
+		height: var(--icon-s);
+		object-fit: contain;
+		flex-shrink: 0;
+	}
+
 	.tree-item.is-tab {
 		margin-left: 0.5em;
 

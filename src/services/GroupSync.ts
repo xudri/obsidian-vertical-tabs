@@ -1,7 +1,6 @@
-import { debounce, Notice, normalizePath, Platform } from "obsidian";
+import { debounce, normalizePath, Platform } from "obsidian";
 import ObsidianVerticalTabs from "src/main";
 import { STORAGE_KEYS } from "src/constants/StorageKeys";
-import { t } from "src/i18n";
 import { useSettings } from "src/models/PluginContext";
 import { localStorageService } from "src/stores/LocalStorageService";
 import {
@@ -130,9 +129,6 @@ export function registerGroupSync(plugin: ObsidianVerticalTabs): {
 			reconcileSpaces(app);
 			closeLegacyRecentFilesGroup(app);
 			autoRefresh(plugin);
-			new Notice(
-				t("groupSyncApplied").replace("{device}", remote.deviceName)
-			);
 		} catch (error) {
 			console.error("[VerticalTabsX] group sync apply failed:", error);
 		} finally {

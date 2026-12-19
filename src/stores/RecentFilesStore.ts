@@ -14,7 +14,10 @@ interface RecentFilesState {
 function load(): RecentFilesState {
 	try {
 		const raw = window.localStorage.getItem(KEY);
-		if (raw) return { visible: false, collapsed: true, ...JSON.parse(raw) };
+		if (raw) {
+			const saved = JSON.parse(raw) as Partial<RecentFilesState>;
+			return { visible: false, collapsed: true, ...saved };
+		}
 	} catch {
 		/* ignore */
 	}
@@ -49,6 +52,5 @@ export const toggleRecentFiles = () =>
 		// folded each time it is turned on
 		collapsed: true,
 	});
-export const showRecentFiles = () => update({ visible: true });
 export const toggleRecentFilesFold = () =>
 	update({ collapsed: !recentFilesStore.getState().collapsed });

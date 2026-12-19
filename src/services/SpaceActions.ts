@@ -1,7 +1,6 @@
 import {
 	App,
 	Menu,
-	Notice,
 	TFile,
 	View,
 	ViewState,
